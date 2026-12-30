@@ -21,6 +21,8 @@ export function AdminEventQuotes({ highlightId }: AdminEventQuotesProps = {}) {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('todos');
   const [cabins, setCabins] = useState<any[]>([]);
+  const [plataformas, setPlataformas] = useState<any[]>([]);
+  const [defaultCommission, setDefaultCommission] = useState<number>(0);
 
   // Modal de Pago Manual
   const [selectedQuoteForPayment, setSelectedQuoteForPayment] = useState<any | null>(null);
@@ -60,7 +62,11 @@ export function AdminEventQuotes({ highlightId }: AdminEventQuotesProps = {}) {
     admin_notes: '',
     includes_support_cabin: false,
     support_cabin_id: '',
-    support_cabin_extra_fee: 0
+    support_cabin_extra_fee: 0,
+    requires_invoice: false,
+    plataforma_id: '',
+    plataforma_comision_aplicada: 0,
+    admin_comision_porcentaje: 0
   });
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [venuePricingTiers, setVenuePricingTiers] = useState<any[]>([]);
@@ -128,6 +134,17 @@ export function AdminEventQuotes({ highlightId }: AdminEventQuotesProps = {}) {
       if (occData) {
         setOccupiedVenueDates(occData.map((d: any) => d.occupied_date));
       }
+      const { data: platData } = await supabase
+        .from('plataformas')
+        .select('id, nombre, comision_porcentaje')
+        .order('nombre');
+      if (platData) setPlataformas(platData);
+      const { data: commData } = await supabase
+        .from('settings')
+        .select('value')
+        .eq('key', 'default_admin_commission')
+        .maybeSingle();
+      if (commData?.value) setDefaultCommission(Number(commData.value) || 0);
     } catch (e) {
       console.warn('Error cargando configuración:', e);
     }
@@ -164,7 +181,13 @@ export function AdminEventQuotes({ highlightId }: AdminEventQuotesProps = {}) {
       admin_notes: quote.admin_notes || '',
       includes_support_cabin: !!quote.includes_support_cabin,
       support_cabin_id: quote.support_cabin_id || '',
-      support_cabin_extra_fee: Number(quote.support_cabin_extra_fee) || 0
+      support_cabin_extra_fee: Number(quote.support_cabin_extra_fee) || 0,
+      requires_invoice: !!quote.requires_invoice,
+      plataforma_id: quote.plataforma_id || '',
+      plataforma_comision_aplicada: Number(quote.plataforma_comision_aplicada) || 0,
+      admin_comision_porcentaje: quote.admin_comision_porcentaje !== undefined && quote.admin_comision_porcentaje !== null
+        ? Number(quote.admin_comision_porcentaje)
+        : defaultCommission
     });
   };
 
@@ -227,7 +250,11 @@ export function AdminEventQuotes({ highlightId }: AdminEventQuotesProps = {}) {
         admin_notes: editQuoteForm.admin_notes.trim() || null,
         includes_support_cabin: editQuoteForm.includes_support_cabin,
         support_cabin_id: editQuoteForm.support_cabin_id || null,
-        support_cabin_extra_fee: Number(editQuoteForm.support_cabin_extra_fee) || 0
+        support_cabin_extra_fee: Number(editQuoteForm.support_cabin_extra_fee) || 0,
+        requires_invoice: !!editQuoteForm.requires_invoice,
+        plataforma_id: editQuoteForm.plataforma_id || null,
+        plataforma_comision_aplicada: Number(editQuoteForm.plataforma_comision_aplicada) || 0,
+        admin_comision_porcentaje: Number(editQuoteForm.admin_comision_porcentaje) || 0
       };
 
       // Si el evento está Confirmada, sincronizar closure en cabin_closures
@@ -1557,6 +1584,66 @@ export function AdminEventQuotes({ highlightId }: AdminEventQuotesProps = {}) {
                     />
                   </div>
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-gray-200/70">
+                  <div>
+                    <label className="block font-semibold text-gray-700 mb-1">Canal / Plataforma</label>
+                    <select
+                      className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs"
+                      value={editQuoteForm.plataforma_id}
+                      onChange={e => {
+                        const selectedId = e.target.value;
+                        const plat = plataformas.find((p: any) => p.id === selectedId);
+                        setEditQuoteForm({
+                          ...editQuoteForm,
+                          plataforma_id: selectedId,
+                          plataforma_comision_aplicada: plat ? Number(plat.comision_porcentaje) || 0 : 0
+                        });
+                      }}
+                    >
+                      <option value="">Reserva Directa (0%)</option>
+                      {plataformas.map((p: any) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nombre} ({p.comision_porcentaje}%)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-gray-700 mb-1">% Com. Plataforma (s/Sin IVA)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.1"
+                      className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-orange-700"
+                      value={editQuoteForm.plataforma_comision_aplicada}
+                      onChange={e => setEditQuoteForm({ ...editQuoteForm, plataforma_comision_aplicada: Math.max(0, Number(e.target.value)) })}
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-gray-700 mb-1">% Com. Admin (s/Sin IVA)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.1"
+                      className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-purple-700"
+                      value={editQuoteForm.admin_comision_porcentaje}
+                      onChange={e => setEditQuoteForm({ ...editQuoteForm, admin_comision_porcentaje: Math.max(0, Number(e.target.value)) })}
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
+                    checked={editQuoteForm.requires_invoice}
+                    onChange={e => setEditQuoteForm({ ...editQuoteForm, requires_invoice: e.target.checked })}
+                  />
+                  <span className="font-semibold text-gray-800">🧾 Requiere Boleta / Factura (IVA 19% incluido en el total)</span>
+                </label>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
                   <div>

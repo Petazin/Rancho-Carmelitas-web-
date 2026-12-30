@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { supabase } from '@/lib/supabase';
 import { RulesModal } from '@/components/ui/RulesModal';
 import { parseBookingRulesFromSettings, validateCabinBookingRules } from '@/lib/booking-rules';
+import { IVA_RATE } from '@/lib/financial-calc';
 
 const formatMoney = (amount: number | undefined | null) => {
   if (amount === undefined || amount === null) return '$0';
@@ -91,7 +92,7 @@ export function CheckoutForm({ cabin, checkoutData }: CheckoutFormProps) {
   const [paymentError, setPaymentError] = useState('');
 
   // Cálculos reactivos
-  const iva = requiresInvoice ? totalBase * 0.19 : 0;
+  const iva = requiresInvoice ? totalBase * IVA_RATE : 0;
   const totalConImpuestosRaw = totalBase + iva;
   // Redondear siempre hacia abajo a la decena (múltiplo de 10)
   const totalConImpuestos = Math.floor(totalConImpuestosRaw / 10) * 10;

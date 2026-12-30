@@ -12,6 +12,11 @@ import {
   parseBookingRulesFromSettings,
   validateCabinBookingRules,
 } from '@/lib/booking-rules';
+import {
+  IVA_RATE,
+  calculateFinancialBreakdown,
+  calculateForwardTotal,
+} from '@/lib/financial-calc';
 
 interface Booking {
   id: string;
@@ -179,45 +184,13 @@ const calcularTarifaOficial = (
 };
 
 const getBookingBreakdown = (booking: Booking) => {
-  const platComPct = booking.plataforma_comision_aplicada || 0;
-  const adminComPct = booking.admin_comision_porcentaje || 0;
-  const discount = booking.discount_applied || 0;
-  
-  const aplicaIVA = !!booking.requires_invoice;
-  const totalCliente = booking.total_price || 0;
-
-  // Reconstrucción inversa del Precio Base Neto
-  let precioBaseNeto = 0;
-  if (aplicaIVA) {
-    precioBaseNeto = totalCliente / (1.19 * (1 + platComPct / 100));
-  } else {
-    precioBaseNeto = totalCliente / (1 + platComPct / 100);
-  }
-  
-  // Redondear para evitar decimales flotantes
-  precioBaseNeto = Math.round(precioBaseNeto);
-  
-  const precioBaseOriginal = precioBaseNeto + discount;
-  const comisionPlataformaMonto = Math.round(precioBaseNeto * (platComPct / 100));
-  const ivaMonto = aplicaIVA ? Math.round((precioBaseNeto + comisionPlataformaMonto) * 0.19) : 0;
-  const adminComisionMonto = Math.round(totalCliente * (adminComPct / 100));
-  const pagoNetoDueño = totalCliente - adminComisionMonto;
-  const precioBrutoSinIva = Math.round(aplicaIVA ? totalCliente / 1.19 : totalCliente);
-
-  return {
-    precioBaseOriginal,
-    discount,
-    precioBaseNeto,
-    platComPct,
-    comisionPlataformaMonto,
-    ivaMonto,
-    totalCliente,
-    adminComPct,
-    adminComisionMonto,
-    pagoNetoDueño,
-    precioBrutoSinIva,
-    aplicaIVA
-  };
+  return calculateFinancialBreakdown({
+    totalCliente: booking.total_price || 0,
+    requiresInvoice: !!booking.requires_invoice,
+    platComPct: booking.plataforma_comision_aplicada || 0,
+    adminComPct: booking.admin_comision_porcentaje || 0,
+    discount: booking.discount_applied || 0,
+  });
 };
 
 function ReservasContent() {
@@ -371,6 +344,9 @@ function ReservasContent() {
   // Estado para filtros de reportabilidad contable
   const [reportYear, setReportYear] = useState<string>(new Date().getFullYear().toString());
   const [reportMonth, setReportMonth] = useState<string>((new Date().getMonth() + 1).toString());
+  const [reportType, setReportType] = useState<'todos' | 'cabanas' | 'eventos'>('todos');
+  const [showProjectedDetails, setShowProjectedDetails] = useState<boolean>(true);
+  const [reportEventQuotes, setReportEventQuotes] = useState<any[]>([]);
 
   // Estado para sincronización automática de Mercado Pago
   const [isSyncingMP, setIsSyncingMP] = useState(false);
@@ -1212,6 +1188,30 @@ function ReservasContent() {
         cabin:cabins (name)
       `);
 
+    // Cargar eventos (recinto completo 8h) y sus pagos para el Reporte Financiero unificado
+    const { data: eventQuotesData } = await supabase
+      .from('event_quotes')
+      .select('*')
+      .order('event_date', { ascending: false });
+
+    const { data: eventPaymentsData, error: eventPaymentsErr } = await supabase
+      .from('event_payments')
+      .select('event_quote_id, amount');
+
+    const eventPaymentsByQuote: Record<string, number> = {};
+    if (!eventPaymentsErr && eventPaymentsData) {
+      for (const p of eventPaymentsData) {
+        eventPaymentsByQuote[p.event_quote_id] =
+          (eventPaymentsByQuote[p.event_quote_id] || 0) + (Number(p.amount) || 0);
+      }
+    }
+
+    const enrichedEvents = (eventQuotesData || []).map((eq: any) => ({
+      ...eq,
+      _totalPagado: eventPaymentsByQuote[eq.id] ?? (Number(eq.deposit_paid) || 0),
+    }));
+    setReportEventQuotes(enrichedEvents);
+
     const activeBookings = bookingsData || [];
     const activeClosures = closuresData || [];
 
@@ -1810,16 +1810,9 @@ function ReservasContent() {
   const startEditing = (booking: Booking) => {
     setEditingBooking(booking);
     
-    // Calcular el precio base original usando la lógica inversa
-    const aplicaIVA = !!booking.requires_invoice;
-    const C = (booking.plataforma_comision_aplicada || 0) / 100;
-    const totalConDescuento = booking.total_price || 0;
-    
-    let baseNeto = aplicaIVA 
-      ? totalConDescuento / (1.19 * (1 + C))
-      : totalConDescuento / (1 + C);
-      
-    const baseOriginal = baseNeto + (booking.discount_applied || 0);
+    // Calcular el precio base original usando el helper financiero unificado
+    const breakdown = getBookingBreakdown(booking);
+    const baseOriginal = breakdown.precioBaseOriginal;
 
     setEditForm({
       cabin_id: booking.cabin_id,
@@ -1939,11 +1932,11 @@ function ReservasContent() {
     const adminComPct = Number(editForm.admin_comision_porcentaje) || 0;
     const isInvoice = !!editForm.requires_invoice;
 
-    const comisionPlataformaMonto = precioBaseNeto * (platComPct / 100);
-    const ivaMonto = isInvoice ? (precioBaseNeto + comisionPlataformaMonto) * 0.19 : 0;
-    
-    // Total a pagar final es la suma de Precio Base Neto + Comisión Plataforma + IVA
-    const nuevoTotalAPagar = Math.round(precioBaseNeto + comisionPlataformaMonto + ivaMonto);
+    const { totalCliente: nuevoTotalAPagar } = calculateForwardTotal({
+      precioBaseNeto,
+      requiresInvoice: isInvoice,
+      platComPct,
+    });
 
     // Aquí actualizamos cabaña y/o fechas en Supabase
     const { error } = await supabase
@@ -2105,11 +2098,11 @@ function ReservasContent() {
       const platId = createForm.plataforma_id;
       const isInvoice = !!createForm.requires_invoice;
 
-      const comisionPlataformaMonto = precioBaseNeto * (plataformaComisionNum / 100);
-      const ivaMonto = isInvoice ? (precioBaseNeto + comisionPlataformaMonto) * 0.19 : 0;
-      
-      // Total a pagar final es la suma de Precio Base Neto + Comisión Plataforma + IVA
-      const nuevoTotalAPagar = Math.round(precioBaseNeto + comisionPlataformaMonto + ivaMonto);
+      const { totalCliente: nuevoTotalAPagar } = calculateForwardTotal({
+        precioBaseNeto,
+        requiresInvoice: isInvoice,
+        platComPct: plataformaComisionNum,
+      });
 
       const { data, error } = await supabase
         .from('bookings')
@@ -2272,7 +2265,8 @@ function ReservasContent() {
         approved_at: venueForm.status !== 'Cotizacion_Pendiente' ? new Date().toISOString() : null,
         includes_support_cabin: venueForm.includes_support_cabin,
         support_cabin_id: venueForm.includes_support_cabin ? (venueForm.support_cabin_id || null) : null,
-        support_cabin_extra_fee: details.supportCabinFee
+        support_cabin_extra_fee: details.supportCabinFee,
+        admin_comision_porcentaje: Number(defaultCommission) || 0
       };
 
       const { data: newQuote, error: insertError } = await supabase
@@ -2428,8 +2422,11 @@ function ReservasContent() {
 
   useEffect(() => {
     const tab = searchParams.get('tab');
+    const id = searchParams.get('id');
     if (tab === 'eventos' || tab === 'conflictos' || tab === 'contabilidad' || tab === 'todas') {
       setActiveTab(tab as any);
+    } else if (id) {
+      setActiveTab('todas');
     }
   }, [searchParams]);
 
@@ -2694,158 +2691,424 @@ function ReservasContent() {
 
       {activeTab === 'contabilidad' ? (
         <div className="space-y-6">
-          <div className="bg-white p-6 rounded-[24px] border border-gray-100 shadow-sm flex flex-col sm:flex-row gap-4 items-center justify-between">
-            <div>
-              <h3 className="text-lg font-bold text-gray-900">Liquidación y Reportabilidad SII</h3>
-              <p className="text-xs text-gray-500">Calcula los ingresos mensuales, IVA para SII Chile y comisiones de plataforma.</p>
-            </div>
-            <div className="flex gap-3">
-              <select
-                className="p-2.5 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 bg-gray-50/50"
-                value={reportYear}
-                onChange={e => setReportYear(e.target.value)}
-              >
-                <option value="2026">Año 2026</option>
-                <option value="2025">Año 2025</option>
-              </select>
-              <select
-                className="p-2.5 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 bg-gray-50/50"
-                value={reportMonth}
-                onChange={e => setReportMonth(e.target.value)}
-              >
-                <option value="all">Todos los meses</option>
-                <option value="1">Enero</option>
-                <option value="2">Febrero</option>
-                <option value="3">Marzo</option>
-                <option value="4">Abril</option>
-                <option value="5">Mayo</option>
-                <option value="6">Junio</option>
-                <option value="7">Julio</option>
-                <option value="8">Agosto</option>
-                <option value="9">Septiembre</option>
-                <option value="10">Octubre</option>
-                <option value="11">Noviembre</option>
-                <option value="12">Diciembre</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Lógica de Cálculo de Reporte */}
           {(() => {
-            // Filtrar las reservas activas (no canceladas) según el mes/año del check_in
-            const periodBookings = bookings.filter(b => {
-              if (b.status === 'Cancelada') return false;
-              const date = new Date(b.check_in + 'T00:00:00');
+            // Años dinámicos (sin hardcodeo): unión de años en reservas, eventos y año actual
+            const currentYear = new Date().getFullYear();
+            const yearSet = new Set<number>([currentYear]);
+            bookings.forEach(b => {
+              if (b.check_in) {
+                const y = Number(String(b.check_in).slice(0, 4));
+                if (!Number.isNaN(y) && y > 2000) yearSet.add(y);
+              }
+            });
+            reportEventQuotes.forEach(eq => {
+              if (eq.event_date) {
+                const y = Number(String(eq.event_date).slice(0, 4));
+                if (!Number.isNaN(y) && y > 2000) yearSet.add(y);
+              }
+            });
+            const availableYears = Array.from(yearSet).sort((a, b) => b - a);
+
+            const formatShortDate = (dateStr?: string) => {
+              if (!dateStr) return '—';
+              const clean = String(dateStr).slice(0, 10);
+              const parts = clean.split('-');
+              if (parts.length !== 3) return clean;
+              return `${parts[2]}/${parts[1]}/${parts[0]}`;
+            };
+
+            const matchesPeriod = (dateStr?: string) => {
+              if (!dateStr) return false;
+              const date = new Date(String(dateStr).slice(0, 10) + 'T00:00:00');
+              if (Number.isNaN(date.getTime())) return false;
               const matchesYear = date.getFullYear().toString() === reportYear;
               const matchesMonth = reportMonth === 'all' || (date.getMonth() + 1).toString() === reportMonth;
               return matchesYear && matchesMonth;
-            });
+            };
 
-            let brutoTotal = 0;
-            let ivaRecaudado = 0;
-            let comisionesPlataformas = 0;
-            let comisionesAdmin = 0;
-            let netoParaDuenio = 0;
+            type UnifiedRow = {
+              id: string;
+              kind: 'cabana' | 'evento';
+              name: string;
+              unit: string;
+              dateLabel: string;
+              sortDate: string;
+              statusLabel: string;
+              href: string;
+              totalPagado: number;
+              isRetainedDeposit: boolean;
+              isReal: boolean;
+              breakdown: ReturnType<typeof calculateFinancialBreakdown>;
+            };
 
-            periodBookings.forEach(b => {
-              const breakdown = getBookingBreakdown(b);
-              // Suma de pagos reales confirmados o total de la reserva si está completada/checkin
-              let totalPagado = b.booking_payments?.reduce((sum, p) => sum + p.amount, 0) || 0;
-              if (totalPagado === 0 && b.payment_amount) {
-                totalPagado = b.payment_amount;
-              }
-              // Para contabilidad, si ya está confirmada o checkin se asume el devengo del total o lo cobrado
-              const montoEstadía = totalPagado || breakdown.totalCliente;
-              
-              brutoTotal += montoEstadía;
-              ivaRecaudado += breakdown.ivaMonto;
-              comisionesPlataformas += breakdown.comisionPlataformaMonto;
-              comisionesAdmin += breakdown.adminComisionMonto;
-              netoParaDuenio += breakdown.pagoNetoDueño;
-            });
+            const realRows: UnifiedRow[] = [];
+            const projectedRows: UnifiedRow[] = [];
+
+            // 1) Procesar Cabañas (bookings)
+            if (reportType === 'todos' || reportType === 'cabanas') {
+              bookings.forEach(b => {
+                if (!matchesPeriod(b.check_in)) return;
+
+                const sumPayments = b.booking_payments?.reduce((sum, p) => sum + (Number(p.amount) || 0), 0) || 0;
+                const totalPagado = sumPayments > 0 ? sumPayments : (Number(b.payment_amount) || 0);
+                const statusLower = (b.status || '').toLowerCase();
+                const isCancelled = statusLower === 'cancelada';
+                const isCompleted = statusLower === 'checkout';
+
+                // Canceladas sin abono se excluyen por completo
+                if (isCancelled && totalPagado <= 0) return;
+
+                const isRetainedDeposit = isCancelled && totalPagado > 0;
+                const isReal = isRetainedDeposit || (isCompleted && totalPagado > 0);
+                const baseTotalCliente = isRetainedDeposit ? totalPagado : (Number(b.total_price) || 0);
+
+                const breakdown = calculateFinancialBreakdown({
+                  totalCliente: baseTotalCliente,
+                  requiresInvoice: !!b.requires_invoice,
+                  platComPct: Number(b.plataforma_comision_aplicada) || 0,
+                  adminComPct: Number(b.admin_comision_porcentaje) || 0,
+                  discount: Number(b.discount_applied) || 0,
+                });
+
+                const row: UnifiedRow = {
+                  id: `cabana-${b.id}`,
+                  kind: 'cabana',
+                  name: b.guest_name,
+                  unit: b.cabin?.name || 'Cabaña',
+                  dateLabel: `${formatShortDate(b.check_in)} → ${formatShortDate(b.check_out)}`,
+                  sortDate: String(b.check_in || ''),
+                  statusLabel: isRetainedDeposit ? 'Cancelada (Abono retenido)' : (b.status || 'Pendiente'),
+                  href: `/admin/reservas?id=${b.id}`,
+                  totalPagado,
+                  isRetainedDeposit,
+                  isReal,
+                  breakdown,
+                };
+
+                if (isReal) realRows.push(row);
+                else projectedRows.push(row);
+              });
+            }
+
+            // 2) Procesar Eventos de Recinto Completo (event_quotes)
+            if (reportType === 'todos' || reportType === 'eventos') {
+              reportEventQuotes.forEach(eq => {
+                if (!matchesPeriod(eq.event_date)) return;
+
+                const totalPagado = Number(eq._totalPagado) || 0;
+                const statusLower = (eq.status || '').toLowerCase();
+                const opLower = (eq.operational_status || '').toLowerCase();
+                const isCancelled = statusLower === 'cancelada' || statusLower === 'rechazada';
+                const isCompleted = opLower === 'finalizado';
+
+                // Canceladas/Rechazadas sin abono se excluyen por completo
+                if (isCancelled && totalPagado <= 0) return;
+
+                const isRetainedDeposit = isCancelled && totalPagado > 0;
+                const isReal = isRetainedDeposit || (isCompleted && totalPagado > 0);
+                const baseTotalCliente = isRetainedDeposit ? totalPagado : (Number(eq.total_amount) || 0);
+
+                const breakdown = calculateFinancialBreakdown({
+                  totalCliente: baseTotalCliente,
+                  requiresInvoice: !!eq.requires_invoice,
+                  platComPct: Number(eq.plataforma_comision_aplicada) || 0,
+                  adminComPct:
+                    eq.admin_comision_porcentaje !== null && eq.admin_comision_porcentaje !== undefined
+                      ? Number(eq.admin_comision_porcentaje)
+                      : Number(defaultCommission) || 0,
+                });
+
+                const row: UnifiedRow = {
+                  id: `evento-${eq.id}`,
+                  kind: 'evento',
+                  name: eq.group_name || eq.organizer_name || 'Evento Recinto',
+                  unit: 'Recinto Completo (8h)',
+                  dateLabel: formatShortDate(eq.event_date),
+                  sortDate: String(eq.event_date || ''),
+                  statusLabel: isRetainedDeposit
+                    ? 'Cancelado (Abono retenido)'
+                    : isCompleted
+                    ? 'Finalizado'
+                    : (eq.status || 'Pendiente'),
+                  href: `/admin/reservas?tab=eventos&id=${eq.id}`,
+                  totalPagado,
+                  isRetainedDeposit,
+                  isReal,
+                  breakdown,
+                };
+
+                if (isReal) realRows.push(row);
+                else projectedRows.push(row);
+              });
+            }
+
+            // Orden cronológico más reciente primero
+            realRows.sort((a, b) => b.sortDate.localeCompare(a.sortDate));
+            projectedRows.sort((a, b) => a.sortDate.localeCompare(b.sortDate));
+
+            const sumTotals = (rows: UnifiedRow[]) =>
+              rows.reduce(
+                (acc, r) => ({
+                  totalCliente: acc.totalCliente + r.breakdown.totalCliente,
+                  iva: acc.iva + r.breakdown.ivaMonto,
+                  comisionCanales: acc.comisionCanales + r.breakdown.comisionPlataformaMonto,
+                  comisionAdmin: acc.comisionAdmin + r.breakdown.adminComisionMonto,
+                  netoDueno: acc.netoDueno + r.breakdown.pagoNetoDueño,
+                }),
+                { totalCliente: 0, iva: 0, comisionCanales: 0, comisionAdmin: 0, netoDueno: 0 }
+              );
+
+            const realTotals = sumTotals(realRows);
+            const projectedTotals = sumTotals(projectedRows);
+            const projectedWithDepositCount = projectedRows.filter(r => r.totalPagado > 0).length;
+            const projectedWithoutDepositCount = projectedRows.length - projectedWithDepositCount;
+
+            const renderFinancialTable = (rows: UnifiedRow[], emptyMessage: string) => (
+              <div className="bg-white rounded-[24px] border border-gray-100 shadow-sm overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left">
+                    <thead className="bg-gray-50 border-b border-gray-100 text-[11px] font-bold text-gray-500 uppercase">
+                      <tr>
+                        <th className="px-5 py-4">Huésped / Grupo</th>
+                        <th className="px-5 py-4">Tipo / Unidad</th>
+                        <th className="px-5 py-4 hidden md:table-cell">Fecha</th>
+                        <th className="px-5 py-4">Boleta / IVA</th>
+                        <th className="px-5 py-4">Total Cliente</th>
+                        <th className="px-5 py-4">Comisión Canales</th>
+                        <th className="px-5 py-4">Comisión Admin</th>
+                        <th className="px-5 py-4 text-right">Neto Dueño</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 text-xs text-gray-700">
+                      {rows.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="px-6 py-10 text-center text-gray-400 italic">
+                            {emptyMessage}
+                          </td>
+                        </tr>
+                      ) : (
+                        rows.map(r => (
+                          <tr key={r.id} className="hover:bg-gray-50/70 transition-colors">
+                            <td className="px-5 py-4">
+                              <Link
+                                href={r.href}
+                                className="font-bold text-blue-700 hover:text-blue-900 hover:underline inline-flex items-center gap-1"
+                                title="Ir al detalle de la reserva"
+                              >
+                                {r.name}
+                                <span className="text-[10px] opacity-70">↗</span>
+                              </Link>
+                              <div className="text-[10px] text-gray-500 mt-0.5 md:hidden">{r.dateLabel}</div>
+                              <div className="flex flex-wrap gap-1 mt-1">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                                    r.isRetainedDeposit
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : r.isReal
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : r.totalPagado > 0
+                                      ? 'bg-blue-50 text-blue-700'
+                                      : 'bg-gray-100 text-gray-500'
+                                  }`}
+                                >
+                                  {r.isRetainedDeposit
+                                    ? 'Abono retenido'
+                                    : r.isReal
+                                    ? r.statusLabel
+                                    : r.totalPagado > 0
+                                    ? `Con abono (${formatMoney(r.totalPagado)})`
+                                    : 'Sin abono aún'}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-5 py-4">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold ${
+                                  r.kind === 'evento'
+                                    ? 'bg-purple-50 text-purple-800 border border-purple-100'
+                                    : 'bg-gray-50 text-gray-700 border border-gray-100'
+                                }`}
+                              >
+                                {r.kind === 'evento' ? '🎉' : '🏡'} {r.unit}
+                              </span>
+                            </td>
+                            <td className="px-5 py-4 text-[11px] font-medium text-gray-700 whitespace-nowrap hidden md:table-cell">
+                              {r.dateLabel}
+                            </td>
+                            <td className="px-5 py-4">
+                              {r.breakdown.aplicaIVA ? (
+                                <div className="flex flex-col gap-0.5">
+                                  <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-bold text-[9px] uppercase w-fit">
+                                    🧾 Boleta / Factura
+                                  </span>
+                                  <span className="text-[11px] font-bold text-blue-900">
+                                    IVA: {formatMoney(r.breakdown.ivaMonto)}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="bg-gray-100 text-gray-500 px-2 py-0.5 rounded text-[9px] uppercase">
+                                  Sin IVA ($0)
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-5 py-4 font-bold text-gray-900">
+                              {formatMoney(r.breakdown.totalCliente)}
+                            </td>
+                            <td className="px-5 py-4 text-orange-700 font-medium whitespace-nowrap">
+                              -{formatMoney(r.breakdown.comisionPlataformaMonto)}{' '}
+                              <span className="text-[10px] text-orange-500">({r.breakdown.platComPct}%)</span>
+                            </td>
+                            <td className="px-5 py-4 text-purple-700 font-medium whitespace-nowrap">
+                              -{formatMoney(r.breakdown.adminComisionMonto)}{' '}
+                              <span className="text-[10px] text-purple-500">({r.breakdown.adminComPct}%)</span>
+                            </td>
+                            <td className="px-5 py-4 text-right font-extrabold text-emerald-950">
+                              {formatMoney(r.breakdown.pagoNetoDueño)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
 
             return (
               <div className="space-y-6 animate-in fade-in duration-300">
-                {/* Panel de KPIS */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                  <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm text-center">
-                    <p className="text-[10px] uppercase font-bold text-gray-400 font-sans">Ingreso Bruto Total</p>
-                    <p className="text-2xl font-extrabold text-gray-900 mt-1">{formatMoney(brutoTotal)}</p>
-                    <span className="text-[9px] text-gray-400 font-medium">Pagos y abonos recibidos</span>
+                {/* Encabezado y Filtros Dinámicos */}
+                <div className="bg-white p-6 rounded-[24px] border border-gray-100 shadow-sm flex flex-col lg:flex-row gap-4 items-start lg:items-center justify-between">
+                  <div>
+                    <h3 className="text-lg font-bold text-gray-900">Liquidación y Reportabilidad SII</h3>
+                    <p className="text-xs text-gray-500">
+                      Ingresos reales (Completadas/Finalizadas + abonos retenidos). Comisiones calculadas sobre el monto sin IVA ({Math.round(IVA_RATE * 100)}%).
+                    </p>
                   </div>
-                  <div className="bg-blue-50/50 p-5 rounded-2xl border border-blue-100/50 text-center">
-                    <p className="text-[10px] uppercase font-bold text-blue-700">IVA SII Recaudado</p>
-                    <p className="text-2xl font-extrabold text-blue-900 mt-1">{formatMoney(ivaRecaudado)}</p>
-                    <span className="text-[9px] text-blue-500 font-medium">19% de reservas c/boleta</span>
-                  </div>
-                  <div className="bg-orange-50/50 p-5 rounded-2xl border border-orange-100/50 text-center">
-                    <p className="text-[10px] uppercase font-bold text-orange-700">Comisión Canales</p>
-                    <p className="text-2xl font-extrabold text-orange-950 mt-1">{formatMoney(comisionesPlataformas)}</p>
-                    <span className="text-[9px] text-orange-500 font-medium">Airbnb, Booking, etc.</span>
-                  </div>
-                  <div className="bg-purple-50/50 p-5 rounded-2xl border border-purple-100/50 text-center">
-                    <p className="text-[10px] uppercase font-bold text-purple-700">Comisión Admin</p>
-                    <p className="text-2xl font-extrabold text-purple-900 mt-1">{formatMoney(comisionesAdmin)}</p>
-                    <span className="text-[9px] text-purple-500 font-medium">PMS Rancho Carmelitas</span>
-                  </div>
-                  <div className="bg-emerald-50/60 p-5 rounded-2xl border border-emerald-100/60 text-center shadow-inner">
-                    <p className="text-[10px] uppercase font-bold text-emerald-800">Neto al Dueño</p>
-                    <p className="text-2xl font-extrabold text-emerald-950 mt-1">{formatMoney(netoParaDuenio)}</p>
-                    <span className="text-[9px] text-emerald-600 font-bold">Monto final transferido</span>
+                  <div className="flex flex-wrap gap-3">
+                    <select
+                      className="p-2.5 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 bg-gray-50/50"
+                      value={reportType}
+                      onChange={e => setReportType(e.target.value as 'todos' | 'cabanas' | 'eventos')}
+                      aria-label="Filtrar por tipo"
+                    >
+                      <option value="todos">Todos (Cabañas + Eventos)</option>
+                      <option value="cabanas">Solo Cabañas</option>
+                      <option value="eventos">Solo Eventos (8h)</option>
+                    </select>
+                    <select
+                      className="p-2.5 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 bg-gray-50/50"
+                      value={reportYear}
+                      onChange={e => setReportYear(e.target.value)}
+                      aria-label="Filtrar por año"
+                    >
+                      {availableYears.map(y => (
+                        <option key={y} value={y.toString()}>Año {y}</option>
+                      ))}
+                    </select>
+                    <select
+                      className="p-2.5 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 bg-gray-50/50"
+                      value={reportMonth}
+                      onChange={e => setReportMonth(e.target.value)}
+                      aria-label="Filtrar por mes"
+                    >
+                      <option value="all">Todos los meses</option>
+                      <option value="1">Enero</option>
+                      <option value="2">Febrero</option>
+                      <option value="3">Marzo</option>
+                      <option value="4">Abril</option>
+                      <option value="5">Mayo</option>
+                      <option value="6">Junio</option>
+                      <option value="7">Julio</option>
+                      <option value="8">Agosto</option>
+                      <option value="9">Septiembre</option>
+                      <option value="10">Octubre</option>
+                      <option value="11">Noviembre</option>
+                      <option value="12">Diciembre</option>
+                    </select>
                   </div>
                 </div>
 
-                {/* Tabla de Detalle Contable */}
-                <div className="bg-white rounded-[24px] border border-gray-100 shadow-sm overflow-hidden">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left">
-                      <thead className="bg-gray-50 border-b border-gray-100 text-xs font-bold text-gray-500 uppercase">
-                        <tr>
-                          <th className="px-6 py-4">Huésped</th>
-                          <th className="px-6 py-4">Cabaña</th>
-                          <th className="px-6 py-4">Boleta / SII</th>
-                          <th className="px-6 py-4">Total Cliente</th>
-                          <th className="px-6 py-4">Comisión Canales</th>
-                          <th className="px-6 py-4">Comisión Admin</th>
-                          <th className="px-6 py-4 text-right">Neto Dueño</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-100 text-xs text-gray-700">
-                        {periodBookings.length === 0 ? (
-                          <tr>
-                            <td colSpan={7} className="px-6 py-10 text-center text-gray-400 italic">
-                              No hay registros financieros para el periodo seleccionado.
-                            </td>
-                          </tr>
-                        ) : (
-                          periodBookings.map(b => {
-                            const breakdown = getBookingBreakdown(b);
-                            return (
-                              <tr key={b.id} className="hover:bg-gray-55/40 transition-colors">
-                                <td className="px-6 py-4 font-bold text-gray-900">{b.guest_name}</td>
-                                <td className="px-6 py-4">{b.cabin?.name || 'Cabaña'}</td>
-                                <td className="px-6 py-4">
-                                  {b.requires_invoice ? (
-                                    <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-bold text-[9px] uppercase">
-                                      🧾 Boleta (19% IVA)
-                                    </span>
-                                  ) : (
-                                    <span className="bg-gray-100 text-gray-500 px-2 py-0.5 rounded text-[9px] uppercase">
-                                      👤 Sin Factura
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="px-6 py-4 font-semibold text-gray-800">{formatMoney(breakdown.totalCliente)}</td>
-                                <td className="px-6 py-4 text-orange-700 font-medium">-{formatMoney(breakdown.comisionPlataformaMonto)} ({breakdown.platComPct}%)</td>
-                                <td className="px-6 py-4 text-purple-700 font-medium">-{formatMoney(breakdown.adminComisionMonto)} ({breakdown.adminComPct}%)</td>
-                                <td className="px-6 py-4 text-right font-extrabold text-emerald-950">{formatMoney(breakdown.pagoNetoDueño)}</td>
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
+                {/* Panel de KPIs (Solo Ingresos Reales) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                  <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm text-center">
+                    <p className="text-[10px] uppercase font-bold text-gray-400 font-sans">Total Cliente (Real)</p>
+                    <p className="text-2xl font-extrabold text-gray-900 mt-1">{formatMoney(realTotals.totalCliente)}</p>
+                    <span className="text-[9px] text-gray-400 font-medium">
+                      {realRows.length} arriendo(s) finalizado(s) / retenido(s)
+                    </span>
                   </div>
+                  <div className="bg-blue-50/50 p-5 rounded-2xl border border-blue-100/50 text-center">
+                    <p className="text-[10px] uppercase font-bold text-blue-700">IVA SII ({Math.round(IVA_RATE * 100)}%)</p>
+                    <p className="text-2xl font-extrabold text-blue-900 mt-1">{formatMoney(realTotals.iva)}</p>
+                    <span className="text-[9px] text-blue-500 font-medium">Extraído del total c/boleta</span>
+                  </div>
+                  <div className="bg-orange-50/50 p-5 rounded-2xl border border-orange-100/50 text-center">
+                    <p className="text-[10px] uppercase font-bold text-orange-700">Comisión Canales</p>
+                    <p className="text-2xl font-extrabold text-orange-950 mt-1">{formatMoney(realTotals.comisionCanales)}</p>
+                    <span className="text-[9px] text-orange-500 font-medium">Calculada s/monto sin IVA</span>
+                  </div>
+                  <div className="bg-purple-50/50 p-5 rounded-2xl border border-purple-100/50 text-center">
+                    <p className="text-[10px] uppercase font-bold text-purple-700">Comisión Admin</p>
+                    <p className="text-2xl font-extrabold text-purple-900 mt-1">{formatMoney(realTotals.comisionAdmin)}</p>
+                    <span className="text-[9px] text-purple-500 font-medium">Calculada s/monto sin IVA</span>
+                  </div>
+                  <div className="bg-emerald-50/60 p-5 rounded-2xl border border-emerald-100/60 text-center shadow-inner">
+                    <p className="text-[10px] uppercase font-bold text-emerald-800">Neto Dueño</p>
+                    <p className="text-2xl font-extrabold text-emerald-950 mt-1">{formatMoney(realTotals.netoDueno)}</p>
+                    <span className="text-[9px] text-emerald-600 font-bold">Total − IVA − Canales − Admin</span>
+                  </div>
+                </div>
+
+                {/* Tabla de Ingresos Reales */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-bold text-gray-800 flex items-center gap-2">
+                      <span>✅ Detalle de Ingresos Reales</span>
+                      <span className="bg-emerald-100 text-emerald-800 text-[10px] px-2 py-0.5 rounded-full font-extrabold">
+                        {realRows.length}
+                      </span>
+                    </h4>
+                  </div>
+                  {renderFinancialTable(
+                    realRows,
+                    'No hay arriendos completados/finalizados ni abonos retenidos para el periodo seleccionado.'
+                  )}
+                </div>
+
+                {/* Tarjeta + Sección aparte de Ingresos Proyectados */}
+                <div className="bg-amber-50/40 rounded-[24px] border border-amber-200/70 p-5 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-sm font-bold text-amber-900 flex items-center gap-2">
+                        <span>⏳ Ingresos Proyectados (No sumados en KPIs reales)</span>
+                        <span className="bg-amber-100 text-amber-800 text-[10px] px-2 py-0.5 rounded-full font-extrabold">
+                          {projectedRows.length}
+                        </span>
+                      </h4>
+                      <p className="text-[11px] text-amber-800/80 mt-0.5">
+                        {projectedWithDepositCount} con abono registrado · {projectedWithoutDepositCount} sin abono aún. Se materializan al pasar a Completada (Check-Out) / Finalizado.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <div className="text-right">
+                        <p className="text-[9px] uppercase font-bold text-amber-700">Total Proyectado</p>
+                        <p className="text-xl font-extrabold text-amber-950">{formatMoney(projectedTotals.totalCliente)}</p>
+                        <p className="text-[10px] text-amber-700">Neto est. dueño: {formatMoney(projectedTotals.netoDueno)}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowProjectedDetails(prev => !prev)}
+                        className="px-3 py-1.5 rounded-xl bg-white border border-amber-200 text-amber-800 text-xs font-bold hover:bg-amber-100/60 transition-colors cursor-pointer"
+                      >
+                        {showProjectedDetails ? 'Ocultar' : 'Ver detalle'}
+                      </button>
+                    </div>
+                  </div>
+                  {showProjectedDetails &&
+                    renderFinancialTable(
+                      projectedRows,
+                      'No hay arriendos proyectados pendientes de finalización en el periodo seleccionado.'
+                    )}
                 </div>
               </div>
             );
@@ -3437,17 +3700,27 @@ function ReservasContent() {
                               const precioBaseNeto = Math.max(0, precioBaseOriginal - discAmt);
                               
                               const platComPct = Number(editForm.plataforma_comision_aplicada) || 0;
-                              const comisionPlataformaMonto = precioBaseNeto * (platComPct / 100);
-
-                              const tienePlataforma = !!editForm.plataforma_id;
-                              const aplicaIVA = tienePlataforma || editForm.requires_invoice;
-                              const ivaMonto = aplicaIVA ? (precioBaseNeto + comisionPlataformaMonto) * 0.19 : 0;
-
-                              const totalCliente = precioBaseNeto + comisionPlataformaMonto + ivaMonto;
-
                               const adminComPct = Number(editForm.admin_comision_porcentaje) || 0;
-                              const adminComisionMonto = totalCliente * (adminComPct / 100);
-                              const pagoNetoDueño = totalCliente - adminComisionMonto;
+                              const tienePlataforma = !!editForm.plataforma_id;
+                              const aplicaIVA = !!editForm.requires_invoice;
+
+                              const { totalCliente: totalClienteCalculado } = calculateForwardTotal({
+                                precioBaseNeto,
+                                requiresInvoice: aplicaIVA,
+                                platComPct,
+                              });
+                              const previewBreakdown = calculateFinancialBreakdown({
+                                totalCliente: totalClienteCalculado,
+                                requiresInvoice: aplicaIVA,
+                                platComPct,
+                                adminComPct,
+                                discount: discAmt,
+                              });
+                              const comisionPlataformaMonto = previewBreakdown.comisionPlataformaMonto;
+                              const ivaMonto = previewBreakdown.ivaMonto;
+                              const totalCliente = previewBreakdown.totalCliente;
+                              const adminComisionMonto = previewBreakdown.adminComisionMonto;
+                              const pagoNetoDueño = previewBreakdown.pagoNetoDueño;
 
                               return (
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -3487,8 +3760,8 @@ function ReservasContent() {
                                     </div>
                                     {aplicaIVA && (
                                       <div className="flex justify-between text-gray-400 text-[10px] pt-1">
-                                        <span>Precio Bruto (Sin IVA):</span>
-                                        <span>{formatMoney(totalCliente / 1.19)}</span>
+                                        <span>Precio Neto (Sin IVA):</span>
+                                        <span>{formatMoney(previewBreakdown.baseSinIva)}</span>
                                       </div>
                                     )}
                                   </div>
@@ -3497,15 +3770,21 @@ function ReservasContent() {
                                     <h4 className="text-[10px] uppercase font-bold text-emerald-800 mb-1 flex items-center gap-1">
                                       🛡️ Ficha de Liquidación <span className="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase">Uso Interno</span>
                                     </h4>
-                                    {tienePlataforma && (
+                                    {aplicaIVA && (
+                                      <div className="flex justify-between text-blue-700">
+                                        <span>IVA SII ({Math.round(IVA_RATE * 100)}%):</span>
+                                        <span>-{formatMoney(ivaMonto)}</span>
+                                      </div>
+                                    )}
+                                    {(tienePlataforma || platComPct > 0) && (
                                       <div className="flex justify-between text-emerald-750">
-                                        <span>Comisión Plataforma ({platComPct}% s/Neto):</span>
-                                        <span>{formatMoney(comisionPlataformaMonto)}</span>
+                                        <span>Comisión Plataforma ({platComPct}% s/Sin IVA):</span>
+                                        <span>-{formatMoney(comisionPlataformaMonto)}</span>
                                       </div>
                                     )}
                                     <div className="flex justify-between text-emerald-800 font-bold pt-1.5 border-t border-emerald-100">
-                                      <span>Comisión Administración ({adminComPct}% s/Total):</span>
-                                      <span>{formatMoney(adminComisionMonto)}</span>
+                                      <span>Comisión Administración ({adminComPct}% s/Sin IVA):</span>
+                                      <span>-{formatMoney(adminComisionMonto)}</span>
                                     </div>
                                     <div className="flex justify-between text-emerald-950 font-extrabold text-sm pt-1 mt-1 border-t border-dashed border-emerald-200">
                                       <span>Pago Neto Estimado al Dueño:</span>
@@ -4596,17 +4875,27 @@ function ReservasContent() {
                 const precioBaseNeto = Math.max(0, precioBaseOriginal - discAmt);
                 
                 const platComPct = Number(createForm.plataforma_comision_aplicada) || 0;
-                const comisionPlataformaMonto = precioBaseNeto * (platComPct / 100);
-
+                const adminComPct = Number(createForm.admin_comision_porcentaje) || 0;
                 const tienePlataforma = !!createForm.plataforma_id;
                 const aplicaIVA = !!createForm.requires_invoice;
-                const ivaMonto = aplicaIVA ? (precioBaseNeto + comisionPlataformaMonto) * 0.19 : 0;
 
-                const totalCliente = precioBaseNeto + comisionPlataformaMonto + ivaMonto;
-
-                const adminComPct = Number(createForm.admin_comision_porcentaje) || 0;
-                const adminComisionMonto = totalCliente * (adminComPct / 100);
-                const pagoNetoDueño = totalCliente - adminComisionMonto;
+                const { totalCliente: totalClienteCalculado } = calculateForwardTotal({
+                  precioBaseNeto,
+                  requiresInvoice: aplicaIVA,
+                  platComPct,
+                });
+                const previewBreakdown = calculateFinancialBreakdown({
+                  totalCliente: totalClienteCalculado,
+                  requiresInvoice: aplicaIVA,
+                  platComPct,
+                  adminComPct,
+                  discount: discAmt,
+                });
+                const comisionPlataformaMonto = previewBreakdown.comisionPlataformaMonto;
+                const ivaMonto = previewBreakdown.ivaMonto;
+                const totalCliente = previewBreakdown.totalCliente;
+                const adminComisionMonto = previewBreakdown.adminComisionMonto;
+                const pagoNetoDueño = previewBreakdown.pagoNetoDueño;
 
                 return (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-gray-100 pt-4 animate-in fade-in">
@@ -4646,8 +4935,8 @@ function ReservasContent() {
                       </div>
                       {aplicaIVA && (
                         <div className="flex justify-between text-gray-400 text-[10px] pt-1">
-                          <span>Precio Bruto (Sin IVA):</span>
-                          <span>{formatMoney(totalCliente / 1.19)}</span>
+                          <span>Precio Neto (Sin IVA):</span>
+                          <span>{formatMoney(previewBreakdown.baseSinIva)}</span>
                         </div>
                       )}
                     </div>
@@ -4657,15 +4946,21 @@ function ReservasContent() {
                         <span>🛡️ Ficha de Liquidación</span>
                         <span className="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase">Uso Interno</span>
                       </h5>
-                      {tienePlataforma && (
+                      {aplicaIVA && (
+                        <div className="flex justify-between text-blue-700">
+                          <span>IVA SII ({Math.round(IVA_RATE * 100)}%):</span>
+                          <span>-{formatMoney(ivaMonto)}</span>
+                        </div>
+                      )}
+                      {(tienePlataforma || platComPct > 0) && (
                         <div className="flex justify-between text-emerald-750">
-                          <span>Comisión Plataforma ({platComPct}% s/Neto):</span>
-                          <span>{formatMoney(comisionPlataformaMonto)}</span>
+                          <span>Comisión Plataforma ({platComPct}% s/Sin IVA):</span>
+                          <span>-{formatMoney(comisionPlataformaMonto)}</span>
                         </div>
                       )}
                       <div className="flex justify-between text-emerald-800 font-bold pt-1.5 border-t border-emerald-100">
-                        <span>Comisión Administración ({adminComPct}% s/Total):</span>
-                        <span>{formatMoney(adminComisionMonto)}</span>
+                        <span>Comisión Administración ({adminComPct}% s/Sin IVA):</span>
+                        <span>-{formatMoney(adminComisionMonto)}</span>
                       </div>
                       <div className="flex justify-between text-emerald-950 font-extrabold text-sm pt-1 mt-1 border-t border-dashed border-emerald-200">
                         <span>Pago Neto Estimado al Dueño:</span>

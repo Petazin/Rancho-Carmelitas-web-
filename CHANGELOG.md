@@ -1,5 +1,25 @@
 # Changelog - Rancho Carmelitas
 
+## [2.7.0] - 2026-12-30
+
+### Rediseño Integral del Reporte Financiero & SII y Unificación Contable (v2.7.0)
+
+- **Módulo Central de Cálculos Financieros ([financial-calc.ts](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/src/lib/financial-calc.ts)):**
+  - Centralización de la tasa `IVA_RATE = 0.19` y las funciones `calculateFinancialBreakdown` y `calculateForwardTotal`.
+  - Regla unificada y simple para cabañas (`bookings`) y eventos (`event_quotes`): el IVA se extrae del `Total Cliente` **únicamente** cuando `requires_invoice === true`; tanto la **comisión de canales** como la **comisión de administración** se calculan sobre el monto **sin IVA**; el **Neto Dueño** descuenta IVA, comisión de canales y comisión de administración.
+  - Eliminada la duplicación e inconsistencia de fórmulas en `src/app/admin/reservas/page.tsx` (reporte, vistas previas de creación/edición y guardado), `PaymentConfirmationTemplate.tsx` (que antes forzaba IVA por tener plataforma) y `CheckoutForm.tsx`.
+- **Soporte Financiero en Arriendos de Recinto Completo (`event_quotes`):**
+  - Migración SQL idempotente [schema_update_event_quotes_financial.sql](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/database/history/schema_update_event_quotes_financial.sql) que agrega `requires_invoice`, `plataforma_id`, `plataforma_comision_aplicada` y `admin_comision_porcentaje` (permitiendo `NULL` y poblando registros existentes con `settings.default_admin_commission`).
+  - Actualización del modal de edición en [AdminEventQuotes.tsx](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/src/components/admin/AdminEventQuotes.tsx) y de la creación manual de eventos en [page.tsx](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/src/app/admin/reservas/page.tsx) para heredar la comisión por defecto (`15%`) y permitir editar canal, comisiones e IVA.
+- **Rediseño de la Pestaña `📊 Reporte Financiero & SII` ([page.tsx](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/src/app/admin/reservas/page.tsx)):**
+  - **Filtros dinámicos:** selector de **Tipo** (`Todos`, `Solo Cabañas`, `Solo Eventos`), **Año dinámico** (sin `2025`/`2026` fijos) y **Mes**.
+  - **Separación de Ingresos Reales vs. Proyectados:** los 5 KPIs principales contabilizan únicamente arriendos `CheckOut` / `Finalizado` con abono y cancelados/rechazados con abono retenido (sumando solo el abono). Las canceladas sin abono se excluyen. Los arriendos activos pendientes se muestran en una tarjeta y tabla aparte con conteo de *con abono* vs. *sin abono*.
+  - **Tabla de detalle mejorada:** columna propia de **Fecha** (apilada en móvil), monto exacto de **IVA** en pesos cuando aplica boleta/factura, y **enlace directo al detalle** de la reserva o evento.
+- **Herramienta de Sincronización Segura Prod → Test:**
+  - Script [sync-prod-to-test.mjs](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/scripts/sync-prod-to-test.mjs) para clonar datos de producción hacia test validando URLs distintas y preservando `auth.users`/`profiles`.
+- **Pendiente importante para próximos desarrollos:**
+  - Implementar un flujo formal de ramas Git (`feat/*` / `test` → Pull Request → `master`) y guía documentada de paso a producción.
+
 ## [2.6.1] - 2026-11-24
 
 ### Reglas de Reserva, Anticipación y Privacidad en Calendario Público (v2.6.1)

@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { calculateFinancialBreakdown } from '@/lib/financial-calc';
 
 interface PaymentConfirmationEmailProps {
   guestName: string;
@@ -51,18 +52,19 @@ export const PaymentConfirmationTemplate: React.FC<Readonly<PaymentConfirmationE
   requiresInvoice = false,
   payments = [],
 }) => {
-  const aplicaIVA = !!plataformaNombre || requiresInvoice;
-  const C = (plataformaComisionAplicada || 0) / 100;
-  const totalCliente = totalPrice || 0;
-  
-  const precioBaseNeto = aplicaIVA 
-    ? totalCliente / (1.19 * (1 + C))
-    : totalCliente / (1 + C);
-    
-  const comisionPlataformaMonto = precioBaseNeto * C;
-  const ivaMonto = aplicaIVA ? (precioBaseNeto + comisionPlataformaMonto) * 0.19 : 0;
-  
-  const precioBaseOriginal = precioBaseNeto + discountApplied;
+  const breakdown = calculateFinancialBreakdown({
+    totalCliente: totalPrice || 0,
+    requiresInvoice: !!requiresInvoice,
+    platComPct: plataformaComisionAplicada || 0,
+    adminComPct: 0,
+    discount: discountApplied || 0,
+  });
+  const aplicaIVA = breakdown.aplicaIVA;
+  const totalCliente = breakdown.totalCliente;
+  const precioBaseNeto = breakdown.baseSinIva;
+  const comisionPlataformaMonto = breakdown.comisionPlataformaMonto;
+  const ivaMonto = breakdown.ivaMonto;
+  const precioBaseOriginal = breakdown.precioBaseOriginal;
   
   const totalAPagar = totalCliente;
   const saldoPendiente = Math.max(0, totalAPagar - paymentAmount);
