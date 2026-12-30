@@ -1,281 +1,104 @@
 # Proyecto Rancho Carmelitas - GEMINI
 
-Este archivo consolida las decisiones arquitectónicas, convenciones de código y la guía base del proyecto Rancho Carmelitas para la asistencia de Inteligencia Artificial.
+Guía arquitectónica viva, mapa de módulos y convenciones del proyecto Rancho Carmelitas para asistencia de IA.
+
+- **Versión actual:** `v2.7.0` *(el historial cronológico completo de cambios vive exclusivamente en [CHANGELOG.md](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/CHANGELOG.md))*.
+- **Documentación extendida:** [Portal Maestro](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/documentacion/README.md) · [Runbooks Técnicos](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/documentacion/tecnica/) · [Manuales PMS](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/documentacion/usuario/) · [Auditoría EGM](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/documentacion/auditoria-egm/).
+
+---
 
 ## 1. Stack Tecnológico
 
-- **Framework Web:** Next.js (App Router)
-- **Lenguaje:** TypeScript
-- **Estilos:** Tailwind CSS y CSS Nativo (Vanilla CSS) enfocado en animaciones y UI premium.
-- **Base de Datos & Backend:** Supabase (PostgreSQL)
-- **Autenticación:** Supabase Auth
-- **Emails Transaccionales:** [Resend](https://resend.com/) con plantillas de React Email.
-- **Despliegue:** [Vercel](https://vercel.com).
+- **Framework Web:** Next.js (App Router) + TypeScript
+- **Estilos:** Tailwind CSS + Vanilla CSS (UI premium con microinteracciones)
+- **Base de Datos & Auth:** Supabase (PostgreSQL + Row Level Security + Supabase Auth)
+- **Pagos Online:** Mercado Pago (`@mercadopago` / webhook + sync idempotente)
+- **Emails Transaccionales:** [Resend](https://resend.com/) con plantillas React Email
+- **Despliegue:** [Vercel](https://vercel.com) (`ranchocarmelitas.com`)
+
+---
 
 ## 2. Decisiones de Diseño (Stitch UI)
 
 - **Tipografía:** Inter
-- **Color Principal:** #11d442 (Verde Rancho)
-- **Bordes:** `ROUND_TWELVE` (Radios de 12px)
+- **Color Principal:** `#11d442` (Verde Rancho)
+- **Bordes:** `ROUND_TWELVE` (Radios de `12px`)
 - **Estética:** Premium, responsiva, moderna y con microinteracciones.
+
+---
 
 ## 3. Convenciones de Desarrollo
 
-- **Estructura de Carpetas:**
-  - `src/app/`: Rutas generales de Next.js (Landing, checkout).
-  - `src/app/admin/`: Rutas protegidas del PMS.
-  - `src/components/`: Componentes reutilizables.
-  - `src/lib/`: Utilidades, configuración de Supabase.
-  - `src/styles/`: Archivos CSS globales y utilidades.
-- **Idioma:** Todos los comentarios, documentación (como este archivo), README, y mensajes de Commit de Git DEBEN ESTAR EN ESPAÑOL.
-- **Flujo de Trabajo:**
-  - Desarrollar las vistas en local.
-  - Probar conectividad con Supabase.
-  - Las ejecuciones de prueba las solicita el usuario al agente. Se han completado todas las fases desde la v0.1 hasta la **Versión 2.6.1 (Reglas de Reserva, Anticipación y Privacidad en Calendario Público)**.
+- **Idioma:** Todo el código comentado, documentación, `README.md`, `CHANGELOG.md` y mensajes de commit deben redactarse en **español**.
+- **Flujo de Trabajo (Ramas Git):**
+  - Todo desarrollo, prueba o mejora se realiza en la rama **`test`** (o ramas temporales `feature/*` / `fix/*` nacidas desde `test`). Nunca editar ni commitear directamente en `master`.
+  - **`master`** representa producción (`ranchocarmelitas.com`) y solo recibe cambios validados desde `test` vía **Pull Request** en GitHub.
+  - Desarrollar y verificar tipos/build en local según solicitud del usuario.
+  - Registrar cambios funcionales y versiones en `CHANGELOG.md` (no duplicar historial en este archivo).
+  - Actualizar este `GEMINI.md` únicamente cuando cambie la arquitectura, reglas globales o el mapa de módulos.
+- **Seguridad y Privacidad (Zero-Trust):**
+  - Tablas sensibles (`bookings`, `event_quotes`, etc.) protegidas por RLS; consultas públicas vía RPCs seguras (`get_occupied_dates`, `check_dates_overlap`, `create_public_booking`, `create_public_event_quote`).
+  - Endpoints administrativos y de despacho de correo protegidos con `isStaffOrAdmin()` en `src/lib/server-auth.ts`.
+  - No exponer motivos internos (`cabin_closures.reason`) en vistas públicas.
 
-El sistema ahora soporta:
+---
 
-- **Reglas de Reserva, Anticipación y Privacidad Pública (v2.6.1):**
-  - **Configuración Global (`/admin/configuraciones`):** Parámetros `min_booking_nights` (default `1`) y `min_advance_booking_days` (default `0`) en `settings`, centralizados en `src/lib/booking-rules.ts`.
-  - **Validación en Cabañas, Checkout y Recinto Completo:** Bloqueo visual de fechas en calendario y validación en checkout/envío contra manipulación de URL.
-  - **Modo Administrador Flexible:** Aviso informativo no bloqueante en `/admin/reservas` al crear reservas manuales fuera de regla.
-  - **Privacidad Pública:** Ocultamiento de motivos internos (`cabin_closures.reason`) en tooltips y mensajes públicos de disponibilidad.
-- **Operaciones Integrales y Reserva Manual de Recinto Completo (v2.6.0):**
-  - **Modal Unificado en PMS (`/admin/reservas`):** Alternador directo entre `Cabaña Individual` y `Recinto Completo (Evento 8h)`, con calendario mensual interactivo de ocupación previa, atajos rápidos de 8 horas y avisos visuales no bloqueantes.
-  - **Abonos Flexibles y Correos Claros:** Registro de abonos reales (`$0`, `50%`, `100%` o personalizado) sin forzar el 50% por defecto, reactividad en estado `Aprobada` (despacho automático de enlace de pago) y plantillas de correo humanizadas para cliente y administración.
-  - **Historial de Pagos Separado (`event_payments`):** Tabla dedicada en PostgreSQL con trigger sincronizador hacia `event_quotes.deposit_paid`, integración idempotente con Mercado Pago y cobro de saldo pendiente antes, durante o después del evento (incluso en estado `Confirmada`).
-  - **Ciclo Operativo Check-in y Finalizado:** Botones de `🔑 Check-in` (validando 100% pagado o autorización excepcional) y `🏁 Finalizar` (checklist de entrega conforme del recinto), además de edición integral (`✏️ Editar`) y fix de trigger PostgreSQL (`BEFORE UPDATE`) en cancelaciones.
-- **Humanización y Lenguaje Natural en Auditoría (v2.5.1):**
-  - **Eliminación de Volcado JSON:** Parseo inteligente de `venue_pricing_tiers` para generar resúmenes amigables en español de los tramos tarifarios del Arriendo de Recinto Completo (cantidad de tramos, asistentes mín/máx y rango de precios en CLP).
-  - **Unidades de Negocio:** Formateo explícito para aforo máximo (`150 personas`), inflables (`$5.000 CLP`) y porcentaje de abono (`50%`).
-  - **Módulo `event_quotes`:** Explicaciones amigables en lenguaje natural para ingresos, confirmaciones y rechazos de cotizaciones de eventos diurnos, más filtro dedicado en el selector de tablas de la bitácora.
-  - **Sincronización Documental:** Actualización del manual `documentacion/usuario/11-bitacora-auditoria.md`.
-- **Estandarización Documental EGM (v2.5.0):**
-  - **Sincronización Técnica:** Runbook 07 alineado al motor de tramos dinámicos en Supabase y políticas vigentes.
-  - **Manuales de Usuario Completos:** Actualización del manual 06 de recinto, manual 09 de canales y creación del manual 14 de configuraciones globales.
-- **Responsividad Móvil y Usabilidad EGM (v2.4.3):**
-  - **Drawer Móvil en PMS Admin:** Navegación táctil con animación suave y botón hamburguesa en `/admin/*`, garantizando uso cómodo en smartphones.
-  - **Menú Móvil en Landing Page (`LandingNavbar.tsx`):** Menú desplegable completo con enlaces accesibles a todas las secciones del rancho y recinto completo.
-  - **Ruta Semántica `/admin/canales`:** Separación clara entre Canales de Venta (`/admin/canales`) y Configuraciones Globales (`/admin/configuraciones`).
-- **Orden Estructural y Saneamiento EGM (v2.4.2):**
-  - **Raíz 100% Despejada:** Migración de 20 parches SQL a `database/history/`, reubicación de utilidades a `scripts/` y eliminación del archivo vacío `esquema_produccion.sql`.
-  - **Purga de Assets y SVGs:** Eliminación de 5 íconos por defecto de Next.js y mockups `_new.png` de `public/gallery/`.
-  - **Biblioteca Documental Homologada:** Purgados los 8 manuales duplicados no indexados en `documentacion/usuario/`, preservando la serie oficial `01` a `13`.
-- **Seguridad & Blindaje EGM (v2.4.1):**
-  - **Supresión de Escalada de Privilegios:** Eliminación de la creación automática de usuarios administradores en `/api/admin/users`.
-  - **Protección de Despacho de Correos:** Control de acceso en `/api/send-event-quote-email` con `isStaffOrAdmin()`, validación estricta de UUIDs y lista blanca de acciones.
-  - **Blindaje de Sincronización Mercado Pago:** Control de acceso con `isStaffOrAdmin()` y soporte integrado para pagos de recinto (`EVENT__`).
-  - **Homologación de Dominios:** Retornos de pasarelas estandarizados a `ranchocarmelitas.com` o variable de entorno autoritativa.
-- **Tarifas Fijas por Tramo de Recinto y Coordinación de Adicionales (v2.4.0):**
-  - Supresión del concepto de cobro de adicionales por persona exclusivamente para el Arriendo de Recinto Completo (8h), manteniendo 100% inalterada la política de adicionales en cabañas.
-  - Editor minimalista en `/admin/configuraciones` con tabla de tramos puros (`Nombre`, `Desde`, `Hasta`, `Tarifa Fija $`) y auto-encadenamiento sin gaps (`rechainTiers`).
-  - Cotizador web en `/recinto-completo#cotizador` con leyenda explícita `Adicionales: Coordinar con administración`, cálculo directo plano (Tarifa + Inflable) sin líneas de adicionales, y placeholder de observaciones con recordatorio para detallar asistentes extras.
-  - Script SQL `schema_venue_tramos_sin_adicionales.sql` para RPC autoritativa en Supabase.
-- **Cotizador Dinámico de Recinto y Rediseño Visual Hero Full-Width (v2.3.0):**
-  - **Fase 4 (Motor de Cotización Dinámico en `/recinto-completo#cotizador`):** Precarga en SSR desde `settings` de tramos, inflables, abonos y aforo. Rediseño visual a ancho completo (12 columnas) en `VenueQuoteForm.tsx` con tarjetas de planes espaciosas (~280px), cero texto truncado, precios base grandes, especificación granular de asistentes (Adultos, Niños 3 a 17 años y Bebés exentos), protección interactiva de aforo máximo con canal a WhatsApp y envío Zero-Trust a la RPC autoritativa de Supabase.
-- **Editor de Tramos Dinámicos, Máx. Adicionales y Alerta Reactiva de Aforo (v2.2.0):**
-  - **Fase 3 (Editor de Tramos Extensibles en `/admin/configuraciones`):** Configuración visual e intuitiva por tramos con personas base, precio base, adicionales máximos permitidos y valor unitario por adicional. Incluye auto-encadenamiento sin gaps (`rechainTiers`), banner reactivo de sincronización de aforo y validación preventiva ante inconsistencias entre capacidad física del recinto y tramos tarifarios.
-- **Arriendo de Recinto Completo 8h: Fotos Dinámicas, Pestañas en Landing y Blindaje Zero-Trust (v2.1.0):**
-  - **Fase 1 (Seguridad & Base de Datos):** Columna `category` en `landing_gallery`, parámetros dinámicos `venue_%` en `settings`, triggers antiruido para `audit_logs` y RPC `create_public_event_quote` con cálculo autoritativo en servidor PostgreSQL (Zero-Trust).
-  - **Fase 2 (Rediseño `/admin/landing`):** Navegación modular por pestañas horizontales (`Hero`, `Galería Portada`, `Galería Recinto`, `Textos/Reglas`, `Equipo`, `Contacto`), montaje persistente con CSS `hidden` (cero pérdida de datos al cambiar de tab) y galería de eventos con purga en Storage y visualización en `/recinto-completo`.
-- **Sistema Integral de Arriendo de Recinto Completo y Auditoría Forense EGM (v2.0.0):**
-  - **Módulo de Negocio de Recinto Completo:** Arriendo exclusivo para eventos diurnos (8 horas) incluyendo las 4 cabañas y áreas de esparcimiento.
-  - **Tarifas y Tramos:** Tramo 1 (hasta 40 personas: $450.000), Tramo 2 (hasta 60 personas: $650.000), personas adicionales ($10.000/persona hasta 100 máx.), inflables ($40.000) y exención total para menores de 3 años.
-  - **Flujo Web y Checkout:** Vistas públicas `/recinto-completo`, cotizador `/recinto-completo/cotizar`, pasarela `/recinto-completo/checkout` y `/recinto-completo/pago`.
-  - **Gestión Operativa PMS:** Panel administrativo en `/admin/recinto-completo` con gestión de cotizaciones (`event_quotes`), aprobación/rechazo y bloqueo automático de todas las cabañas en `cabin_closures` al confirmarse.
-  - **Biblioteca Documental Viva (`/documentacion`):**
-    - [Portal Maestro de Documentación](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/documentacion/README.md)
-    - [Documentación Técnica (8 Runbooks)](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/documentacion/tecnica/)
-    - [Manual de Usuario y Operaciones PMS (14 Guías)](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/documentacion/usuario/)
-    - [Auditoría Forense EGM y Plan de Mejoras](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/documentacion/auditoria-egm/)
-- **Suite Integral de Blindaje de Seguridad y Privacidad (v1.9.0):**
-  - **Blindaje de Supabase Row Level Security (RLS):** Eliminación total del acceso permisivo `USING (true)` en la tabla `bookings` para usuarios anónimos (`anon`). Los datos personales de huéspedes (RUT/Pasaporte, patentes de vehículos, teléfonos, correos y registros financieros) quedan 100% inaccesibles para visitantes o bots desde la consola web.
-  - **Funciones RPC Protegidas en Servidor:**
-    - `get_occupied_dates(p_cabin_id)`: Consulta segura de disponibilidad que retorna exclusivamente rangos de fechas (`check_in`, `check_out`) sin exponer identidades ni datos sensibles.
-    - `check_dates_overlap(p_cabin_id, check_in, check_out)`: Verificación atómica de colisiones para evitar overbookings de último segundo.
-    - `create_public_booking(...)`: Inserción atómica y segura de reservas con conversión nativa de `children_ages` a `INTEGER[]` (`integer[]`).
-  - **Protección de Endpoints de Correo (Resend):**
-    - Autenticación administrativa obligatoria (`isStaffOrAdmin()`) en `/api/send-cancelation` y `/api/send-checkout-thankyou` (responde `401 Unauthorized` si no hay sesión).
-    - Verificación estricta de base de datos en `/api/send-confirmation` y `/api/send-payment-confirmation`, validando que el `bookingId` exista y coincida con el email del titular antes de despachar emails.
-  - **Marco Legal y Política de Privacidad (Ley N° 19.628):** Creación de la página `/privacidad` con directrices oficiales de tratamiento, finalidad exclusiva y seguridad financiera; integración de checkbox legal obligatorio en `CheckoutForm.tsx` con enlaces a políticas y reglamento.
-  - **Accesibilidad Web (WCAG 2.1):** Incorporación de atributos `aria-label` descriptivos y foco accesible por teclado en los botones de navegación del calendario interactivo en `BookingForm.tsx`.
-- **Fotografía Real Panorámica para Portada Open Graph y Redes Sociales (v1.8.1):**
-  - **Sustitución de Tarjeta Social por Fotografía Real:** Reemplazo de portadas preliminares por la fotografía panorámica horizontal de la piscina familiar y cabañas (`public/og-image.jpg` y `public/og-image.png` en ratio 1.91:1 / 1200x630 px) para generar previsualizaciones ricas y atractivas en WhatsApp, Meta (Facebook e Instagram) y Twitter/X.
-  - **Busting de Caché en CDN de Meta:** Cambio de extensión a `/og-image.jpg` en los metadatos de `layout.tsx` para forzar a los scrapers de Meta a actualizar su caché perimetral sin demoras.
-  - **Actualización de Galería y Portada Principal:** Incorporación de las nuevas imágenes de alta definición de la piscina y los jardines en la galería del complejo (`piscina_principal.jpg`, `areas_verdes.jpg`, `jardin.jpg`) y como fallback prioritario en el Hero banner de `page.tsx`.
-- **Suite Integral de Optimización SEO y Redes Sociales (v1.8.0):**
-  - **Open Graph y Twitter Cards:** Configuración en `src/app/layout.tsx` con imagen de portada oficial (`/og-image.png` de 1200x630 px) para previsualizaciones ricas en WhatsApp, Facebook e Instagram.
-  - **Indexación con sitemap.ts y robots.ts:** Generación nativa de `sitemap.xml` con rastreo dinámico de cabañas individuales desde Supabase y directivas de rastreo en `robots.txt` protegiendo rutas `/admin` y `/api`.
-  - **URL Canónica y metadataBase:** Configuración sobre `https://ranchocarmelitas.com` para evitar dilución de ranking y advertencias de duplicidad.
-  - **Datos Estructurados Schema.org (JSON-LD):** Esquema `LodgingBusiness` con ubicación en Pullally, Papudo, geocoordenadas, precios y amenidades, más esquema `FAQPage` para preguntas desplegables en Google.
-  - **Aceleración LCP del Hero Banner:** Migración de background CSS a `<Image fill priority />` nativo de Next.js, reduciendo drásticamente el Largest Contentful Paint (LCP) y habilitando compresión WebP/AVIF en `next.config.ts`.
-  - **Página 404 Personalizada (`not-found.tsx`):** Pantalla de error con diseño institucional de Rancho Carmelitas y enlaces de navegación asistida.
-  - **Protección de Correo contra Bots:** Ofuscación de email en texto plano en `SocialSection.tsx` para neutralizar scrapers de spam.
-  - **Metadata Dinámica por Cabaña:** Título, descripción e imagen Open Graph única para cada cabaña mediante `generateMetadata` en `/cabins/[id]`, además de layouts dedicados en `/reglamento` y `/reserva`.
-- **Sección Nuestro Equipo 100% Autogestionable y Defensiva:** Eliminación total de datos ficticios en duro, renderizado condicional inteligente (retorna `null` si no hay integrantes registrados para no mostrar secciones en blanco ni cajas vacías) y enlace dinámico en navbar.
-- **Gestión de Fechas Exactas para Adicionales en PMS:** Selección entre estadía completa o días posteriores/parciales en creación y edición de reservas, con inputs de fecha de llegada (`extra_check_in`) y salida (`extra_check_out`), cálculo dinámico de noches y glosa descriptiva en `admin_notes`.
-- **Fórmula de Adicional con Piso Mínimo de $10.000:** Cálculo reactivo proporcional con piso garantizado de $10.000 CLP / noche por persona y cuadro explicativo para el recepcionista con botón de 1 clic para aplicar tarifa sugerida.
-- **Módulo de Reglamento Oficial y Convivencia:** Página `/reglamento` con filtros interactivos e impresión, sincronización 100% fiel a la cartelería física y aceptación obligatoria en checkout con scroll inteligente y alertas contextualizadas.
-- **RBAC (Role Based Access Control):** Perfiles de `admin` and `staff`.
-- **Panel de Gestión de Equipo:** Los administradores pueden invitar nuevos colaboradores por correo y gestionar sus roles.
-- **Protección de Rutas:** Seguridad en el servidor y en la UI basada en el rol del usuario autenticado.
-- **Identidad Dinámica:** Reconocimiento personalizado de cada integrante del equipo en el panel administrativo.
-- **Contenido Localizado:** Landing page con fotos reales de las instalaciones y datos oficiales (SERNATUR, Pullally).
-- **Redondeo de Tarifas a la Decena:** Algoritmo de redondeo automático hacia abajo (al múltiplo de 10 más cercano) para el total de la reserva, mostrando de manera transparente el desglose del descuento por redondeo en la interfaz de usuario.
-- **Abono Sugerido Automático (50%):** Al confirmar una reserva en el panel de administración, el sistema pre-rellena automáticamente el input de pago con el 50% sugerido del total a pagar (neto de descuentos manuales) y muestra el valor sugerido formateado.
-- **Diferenciación de Reservas en Calendario:** Visualización avanzada con código de colores en el calendario del Dashboard para distinguir claramente entre reservas Pendientes (Amarillo `🟡`), Confirmadas sin abono (Naranja `🟠`), Abonadas parcialmente al 50% (Verde `🟢`), Totalmente Pagadas (Azul `🔵`), y Conflictos de Overbooking (Rojo/Alerta `⚠️` / `🔴`).
-- **Navegación y Filtrado Reactivo por Reserva:** El hacer clic en el nombre del huésped en el calendario y en la lista de próximas llegadas inminentes del Dashboard ahora redirige a la gestión de reservas filtrando dinámicamente por el ID de la reserva seleccionada, mostrando un banner azul interactivo que permite limpiar el filtro instantáneamente.
-- **Detalle de Huésped y Cabaña en Calendario:** Las tarjetas de reserva del calendario del Dashboard ahora muestran la información en formato `Huésped: Cabaña` (ej. `Juan Pérez: Suite del Lago`) en lugar de solo la cabaña, facilitando una rápida identificación.
-- **Sistema Parametrizable de Comisiones:** Canales de venta (Booking.com, Airbnb, etc.) con comisiones por defecto en Supabase, selector dinámico al crear/editar reservas, cálculo inteligente sobre el Precio Bruto e IVA.
-- **Ficha de Liquidación Interna Privada:** Desglose financiero reactivo en tiempo real para administradores, calculando el neto estimado al dueño y marcado bajo estricta exclusión de privacidad de los correos.
-- **Desglose de Comisión en Correos (Resend):** Visualización del cobro de plataforma y precio bruto en el correo de confirmación de pago, manteniendo la comisión interna del dueño 100% oculta para el cliente.
-- **Calendario Interactivo de Ocupación Premium en Reservas Manuales:** Integración de la elegante interfaz Stitch UI en el modal de reserva manual, consultando en tiempo real las reservas activas en Supabase para la cabaña elegida, deshabilitando y tachando en rojo los días ocupados para prevenir overbookings accidentales, y creando de forma reactiva deshabilitaciones sobre el calendario de solo lectura.
-- **Control de Capacidad Excedida de Huéspedes (Bloqueo Estricto v0.9.1):** Verificación en tiempo real de la capacidad base y adicionales máximos de la cabaña. Si se superan, se despliega un banner de error rojo absoluto y se bloquea de forma rígida y definitiva el guardado, deshabilitando el botón de guardado en el modal y validando de forma estricta en el backend para evitar sobrecapacidades accidentales.
-- **Descuentos Unificados de Tipo/Valor en Modal:** Posibilidad de aplicar descuentos porcentuales (`%`) o fijos (`$`) en el modal de creación manual de reservas, con recalculación interactiva Stitch UI en tiempo real y almacenamiento en pesos.
-- **Desacoplamiento Estricto de IVA:** Modificación de las fórmulas financieras para que el IVA (19%) dependa única y exclusivamente de la casilla de verificación *"Suma 19% de IVA para Cálculo de Bruto"*, permitiendo registrar reservas de canales o clientes sin IVA si la casilla está desmarcada.
-- **Panel Autogestionable de Configuración de Canales (Página Independiente v0.9.1):** Módulo administrativo premium con su propia ruta `/admin/configuracion` y acceso dedicado en el Sidebar del PMS ("Canales de Venta" con ícono de conector `🔌`). Permite agregar y remover canales externos de forma dinámica y autogestionada, propagándose al selector de reservas.
-- **Saneamiento de Configuraciones Globales (v0.9.1):** La vista original `/admin/configuraciones` fue limpiada de comisiones y plataformas redundantes, manteniendo únicamente los datos de contacto y la información institucional de la empresa.
-- **Hotfix de Robustez en Formularios (v0.9.1):** Integración de lógicas defensivas con coalescencia nula (`?? ''`) en la asignación de inputs reactivos controlados (`editForm` y `createForm`). Esto neutraliza de raíz los errores de cambio de estado de incontrolado a controlado disparados por valores `null` históricos en la base de datos Supabase.
-- **Referencia Financiera en Registro de Pago (v0.9.1):** Presentación del *Total Neto* y el *Sugerido (50%)* en conjunto dentro del modal administrativo de confirmación, otorgando total claridad en la captura del abono sin abandonar el contexto del pago.
-- **Calendario Interactivo Premium en Edición (v0.9.1):** Integración de la interfaz de calendario Stitch UI en la edición inline de reservas. El sistema consulta y marca las reservas de la cabaña deshabilitando días ocupados, pero excluye de forma inteligente la propia reserva que se está editando, logrando una UX sin fricciones al extender o reposicionar estadías.
-- **Expiración de 24 Horas y Botón Rápido (v0.9.2):** Alerta automática para reservas en estado Pendiente de más de 24h con badge `⏰ Expirada (+Xh)` y un botón directo *"⏳ Expirar y Liberar"* que gatilla el flujo de cancelación multicanal.
-- **Resolución Prioritaria de Overbooking (v0.9.2):** Lógica dinámica que prioriza reservas en conflicto por confirmación o creación más antiguas. La reserva secundaria muestra una alerta crítica roja y permite al administrador marcar `📢 Marcar: Ya le avisé` reactivamente (`admin_notified_conflict`), cambiando visualmente a verde mitigatorio.
-- **Cancelación Multicanal e Interacciones WhatsApp / Resend (v0.9.2):** Opción multicanal en el modal de cancelación para despachar correo premium oficial (mediante la plantilla `CancelationEmailTemplate` y endpoint `/api/send-cancelation`) y abrir WhatsApp Web con un mensaje cortés pre-redactado de acuerdo a la razón exacta seleccionada.
-- **Hotfix de Carga de Imagen en Checkout (v0.9.2):** Integración de lógica de renderizado condicional en `CheckoutForm.tsx` para evitar que cabañas con `imageUrl` vacío o nulo pasen un `src` vacío a la etiqueta de imagen, desplegando en su lugar un marcador de posición gris premium con ícono de casa.
-- **Gestión Diferenciada de Fotos de Portada y Galería en el PMS (v0.9.3):** Incorporación de un cargador independiente para la **Foto de Portada Principal** oficial de cada cabaña (`image_url` en Supabase) con su guía de tamaño ideal (**Aspecto 3:2, ej: 1200x800 px**) y la integración de badges informativos dinámicos de ayuda visual sobre la galería de fotos, clasificando en tiempo real la **Primera Foto** de la galería combinada como `🌌 BANNER HERO` (**Recomendado: 1920x1080 px, 16:9/21:9**) y las **Fotos 2 en adelante** como `🖼️ CARRUSEL` (**Recomendado: 1200x800 px, 3:2**), para asegurar una edición precisa y estética sin reutilización ineficiente.
-- **Módulo de Gestión de Landing Page Autogestionable en el PMS (v0.9.4):** Autogestión del Home público de Rancho Carmelitas mediante una pantalla dedicada `/admin/landing` reservada para roles `admin`. Permite modificar en tiempo real el título y el subtítulo del Hero principal, actualizar la imagen panorámica de fondo e inyectar, elminar y reordenar interactivamente las fotos de la Galería de Momentos mediante flechas (`▲` / `▼`). Incorpora una arquitectura de base de datos dedicada (`landing_settings` y `landing_gallery`) y lógica de fallbacks robustos try-catch en el Home público para garantizar estabilidad del 100% incluso ante la ausencia previa de tablas en Supabase.
-- **Sistema de Cierres y Bloqueos Temporales Parcial y Total (v1.0.0):** Implementación de bloqueos temporales cronológicos para cabañas específicas (mantenciones) o cierre total global (vacaciones del Rancho). El sistema deshabilita estas fechas en los calendarios interactivos del cliente y el PMS. Cuenta con validaciones estrictas en el backend/inserción (`CheckoutForm.tsx`, `createBooking`, `saveEdit`) que impiden reservas en fechas cerradas, detección de colisiones previas y un sistema de alertas intenso en rojo de Stitch UI (`🚨`) en el Dashboard y Reservas que se desvanece de manera reactiva una vez solucionados todos los incidentes.
-- **Navegación Directa y Vista Centralizada de Reservas en Conflicto (v1.0.1):** Adición de enlaces directos a las reservas en conflicto en los banners de Alerta Crítica del Dashboard y Reservas para corregir rápidamente (reubicar o eximir). Implementación de una pestaña premium `"⚠️ Reservas en Conflicto"` con indicador numérico pulsante reactivo en el panel de reservas, que agrupa y aísla de inmediato los incidentes de duplicidad/overbooking y colisiones de cierres temporales, acelerando las resoluciones críticas del PMS. Incorporación de una **Barra de Filtro Activo Inteligente con Alternador de Conflictos** que detalla de forma explícita a qué huésped, cabaña y rango de fechas corresponde el filtro activo, acompañada de un selector dinámico Rancho Rancho Stitch UI para alternar instantáneamente entre todas las reservas en conflicto de Rancho Carmelitas sin salir de la barra. Se corrigió el refresco reactivo de colisiones en tiempo real, de modo que al confirmarse, cancelarse o reubicarse reservas mediante `saveEdit`, `updateStatus`, `confirmPaymentAndBooking` o `confirmCancelation` (incluso desde el modal multicanal) se invoca de inmediato `fetchBookings()`, desvaneciendo los banners superiores de advertencia al instante tras persistir el cambio en Supabase.
-- **Bitácora de Auditoría Histórica y Trace Trail (v1.1.0):** Implementación de triggers robustos en Supabase PostgreSQL sobre las tablas principales (`bookings`, `cabins`, `cabin_closures`, `profiles`) para interceptar cada inserción, actualización o borrado. Los cambios son guardados detalladamente en una tabla dedicada `audit_logs` que compara el estado anterior (`old_data`) y posterior (`new_data`) en formato JSONB e identifica al usuario autor de la acción.
-- **Panel de Auditoría Stitch UI (v1.1.0):** Creación de una pantalla interactiva y exclusiva de administrador en `/admin/auditoria` con un timeline premium y filtros dinámicos (acción, tabla/módulo, autor y fecha), incluyendo visualización comparativa coloreada en formato dif y exportación directa a JSON.
-- **Roles y Permisos Dinámicos (Fase 1 / Parametrización en UI v1.1.0):** Evolución modular de la gestión de equipo en `/admin/usuarios` añadiendo tabs fluidos Stitch UI, preajustes de roles (`admin`, `staff`, `recepcion`, `mantenimiento`) con matrices de permisos dinámicos ilustrados, sentando las bases visuales y lógicas de la granularidad de accesos de Rancho Carmelitas.
-- **Gestión Avanzada y Bloqueo Nativo con Motivos (v1.1.1):** Integración nativa de la edición y bloqueo/desbloqueo de usuarios en la tabla de miembros del PMS. Los administradores pueden editar el nombre completo, el teléfono de contacto y el rol operativo de cualquier colaborador. Asimismo, se implementó el bloqueo nativo de Supabase Auth (utilizando `ban_duration: '87600h'` para una suspensión permanente de 10 años) sincronizado en caliente con la base de datos pública mediante el campo `banned_until` y un motivo obligatorio de bloqueo `block_reason`. El sistema destaca visualmente a los usuarios bloqueados mediante un badge rojo pulsante `BANEADO` detallando el motivo, y ofrece botones interactivos y modales reactivos Stitch UI para administrar al equipo de Rancho Carmelitas sin salir del PMS. Se completó también el flujo de eliminación definitiva del colaborador.
-- **Ficha de Registro de Huésped y Vehículo (Check-in) (v1.1.2):** Implementación de la recolección, visualización y edición en caliente de datos clave de huéspedes (RUT/Pasaporte, Patente del Vehículo, Nacionalidad/Ciudad de Origen, Fecha de Nacimiento, y Preferencias/Observaciones) solicitados exclusivamente al momento de realizar la reserva o en el Check-in (no en el check-out).
-  - **Ficha Detalle en Tabla:** Visualización premium y fluida debajo de los datos del huésped utilizando iconos premium Rancho Stitch UI (`🪪`, `🚗`, `🌎`, `🎂`, `✨`) para una inspección rápida.
-  - **Edición Inline en Caliente:** Integración de los 5 inputs de registro en el formulario de edición inline del PMS, permitiendo a los recepcionistas capturar o actualizar la patente, el RUT o las preferencias del huésped al instante del Check-in.
-  - **Modal de Creación Manual:** Inyección del nuevo bloque *"🪪 Ficha de Registro de Huésped (Check-in Anticipado)"* en el formulario de registro manual del PMS administrativo con reseteo seguro al abrir el modal.
-  - **Persistencia en Supabase:** Sincronización transparente con las nuevas columnas de la tabla `bookings` y refresco automático.
-- **Comisión de Administración por Defecto Autogestionable (v1.1.3):** Parametrización global y autogestionada del porcentaje de comisión administrativa aplicada a las reservas.
-  - **Parámetro Global Configurable:** Integración de la llave `default_admin_commission` en la sección de Configuraciones Globales (`/admin/configuraciones`), permitiendo a los administradores ajustar el porcentaje por defecto de forma dinámica en Supabase.
-  - **Auto-relleno Inteligente con Flexibilidad Individual:** Al crear una nueva reserva manual en el PMS, el campo de comisión se auto-rellena automáticamente con el porcentaje global configurado. Si se requiere una excepción para esa reserva, el recepcionista puede sobrescribir manualmente el valor, el cual se persiste de forma individual en `admin_comision_porcentaje` en la tabla `bookings`.
-- **Sección Premium de Ubicación y Comunidad con Integración de Logo (v1.1.4):** Integración robusta, seria y sumamente llamativa de las redes sociales oficiales, la ubicación de Google Maps y el logo oficial del Rancho en la landing page pública.
-  - **Descarga e Integración de Logo Autogestionado:** El logotipo se evolucionó a una entidad 100% autogestionable desde el panel de "Gestión de Landing" (`/admin/landing`), permitiendo la carga interactiva directa al Storage de Supabase. El script de base de datos [`schema_update_logo.sql`](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/schema_update_logo.sql) implementa de forma segura la columna `logo_url` en la tabla `landing_settings`. Para evitar violaciones de Server Components en Next.js App Router, se desarrolló el componente de cliente dedicado `Logo.tsx` con la directiva `"use client"`.
-  - **Evolución y Jerarquía Visual de Marca (Branding Hierarchy):** Sello marcario implementado mediante la inyección del isotipo circular `<Logo />` en tres niveles de tamaño:
-    *   **Logo Grande (w-40):** Pieza central y artística en el **Hero Section**, con sombras 2xl, bordes de cristal y micro-animación de zoom al pasar el cursor para un impacto majestuoso de primer nivel.
-    *   **Logos Medianos (w-28):** Inyectados con transiciones y sombras en la cabecera de las secciones de Cabañas, Galería de Momentos y Reglas de Convivencia para apreciar el arte del logotipo.
-    *   **Logos Sutiles (w-10 a w-16):** Identificación rápida en Navbar, sello SERNATUR y Footer.
-  - **Componente Reutilizable `SocialSection.tsx`:** Módulo paramétrico y robusto en `src/components/ui/SocialSection.tsx` que encapsula todos los estilos premium de Stitch UI y soporta TailwindCSS v4 de forma nativa.
-  - **Google Maps Embebido y Estable:** Integración responsiva de mapa interactivo sin requerir dependencias de claves de API externas, centrado en "Rancho Carmelitas Cabañas, Pullally, Papudo, Chile".
-  - **Visualización Simulada de Redes (Instagram & Facebook):** Tarjetas personalizadas con micro-animaciones al pasar el cursor (`hover-lift`) y bordes coloreados con gradientes oficiales. Muestra feeds interactivos simulados que integran fotos reales del Rancho Carmelitas (`piscina.png`, `interior.png`, etc.) y llamadas a la acción (CTAs) de redireccionamiento.
-  - **Optimización de SEO y Metadatos en Layout:** Reemplazo de los metadatos genéricos del proyecto en `src/app/layout.tsx` por títulos, descripciones y palabras clave enfocadas en Rancho Carmelitas Cabañas, Pullally, Papudo.
-  - **Integración de Anclajes de Navegación:** Nuevos enlaces reactivos en el Header superior y Footer general para dar coherencia de 360 grados a la interacción del usuario.
-- **Eliminación Segura de Cabañas con Validación de Reservas y Rol (v1.1.5):** Implementación de la opción de eliminar cabañas desde el panel de administración, respetando estrictamente el rol de administrador y resguardando las reservas activas del futuro.
-  - **Restricción de Rol de Seguridad:** El botón "Eliminar" se renderiza de forma condicional al costado de "Editar Ajustes" sólo si el usuario logueado posee el rol de administrador (`profiles.role = 'admin'`).
-  - **Validación Preventiva de Reservas Futuras:** Al intentar eliminar, el sistema realiza una consulta defensiva en caliente a la tabla `bookings` para identificar reservas en curso o futuras (donde `check_out >= HOY` y el estado no sea `'Cancelada'`). De existir colisiones, la acción se cancela y se notifica al usuario con el listado detallado de huéspedes y fechas comprometidas.
-  - **Registro en Bitácora de Auditoría Automático:** Tras una eliminación exitosa, el trigger de PostgreSQL de la base de datos registra de manera automática en la tabla `audit_logs` la acción `DELETE`, guardando el registro anterior en formato JSONB e identificando con precisión al administrador que ordenó la baja.
-- **Sistema PMS Unificado de Operaciones y Reportes SII (v1.2.0 - Fase 2):** Implementación integral del flujo operativo y financiero de Rancho Carmelitas, conectando el ciclo de vida de los pagos, estados de estancia, limpieza y reportabilidad fiscal.
-  - **Estructura Desacoplada de Pagos Múltiples:** Migración del almacenamiento de pagos a una tabla relacional centralizada `booking_payments` en Supabase. Admite múltiples abonos parciales y combinados (efectivo, transferencia, tarjeta, etc.) con carga de comprobantes de pago física al Storage del Rancho y visualización interactiva en una línea de tiempo (Timeline Stitch UI) retrocompatible con depósitos históricos.
-  - **Check-In Defensivo y Restrictivo:** Flujo interactivo con el botón `🚗 Registrar Check-In` para huéspedes. Valida de forma obligatoria la Ficha de Registro de Huésped (RUT, Patente, Nacionalidad, Preferencias, Cumpleaños) y bloquea rígidamente la asignación del estado `checkin` (🟢 En Cabaña) si existe algún saldo pendiente por liquidar, permitiendo al recepcionista saldar el remanente en ese mismo instante de forma integrada.
-  - **Check-Out e Inspección Física:** Flujo asistido con el botón `🔑 Registrar Check-Out` que requiere verificación obligatoria de la devolución de llaves y estado físico de la cabaña, con campo de notas para auditorías rápidas. Actualiza la reserva a `checkout` (🔵 Completada) y el estado de la cabaña a `'Necesita Aseo'`.
-  - **Módulo Activo de Housekeeping y Limpieza:** Panel administrativo interactivo en la sección de Cabañas (`/admin/cabanas`). Despliega alertas rojas Stitch UI de limpieza requerida para alertar a los cleaners. El personal puede pulsar `🧼 Registrar Aseo Terminado` para restablecer el alojamiento a `'Disponible'` en tiempo real y asíncronamente en Supabase.
-  - **Reporte Contable y Auditoría SII:** Pestaña premium `"📊 Reporte Financiero & SII"` en Reservas con filtros por Año y Mes. Calcula automáticamente en caliente el Ingreso Bruto, el IVA Recaudado (19% sobre reservas con factura ante el SII de Chile), comisiones pagadas a plataformas externas (Airbnb/Booking.com) y comisiones administrativas internas de Rancho Carmelitas, consolidando el Ingreso Neto real liquidado al dueño.
-  - **Redondeo Tarifario a la Decena:** Ajuste de precisión en el motor financiero para redondear el total de reservas a la decena (múltiplo de 10) en lugar de los miles, integrándose de forma fluida en cotizadores públicos y del PMS.
-  - **Mejoras de Control de Negocio y UX (v1.2.1):** Consolidación de un conjunto de 7 puntos de control comercial y refinamiento visual. Moneda en formato chileno estricto con helper `formatMoney`, autocompletado y formato reactivo de RUT, edades de niños individualizadas y obligatorias en cotizador, visualización transparente de capacidad base y surcharges adicionales con banners Stitch UI premium, colores y nomenclatura de badges homologados en dashboard y listado de llegadas, unificación del estado pending a 'Pendiente' nativo, y resaltado del teléfono con badge azul de alta legibilidad en el PMS. Incluye hotfix de inyección de estados `confirmEmail` y `guestPhone` in `CheckoutForm.tsx` para neutralizar el ReferenceError en caliente del cotizador.
-- **Control de Abonos, Auto-Confirmación y Sugerencias de Pago (v1.2.2):** Cierre de brechas críticas en el ciclo operativo y financiero del PMS.
-  - **Auto-Confirmación Inteligente al 50%:** Inyección de lógica en `handleAddPmsPayment` para evaluar en caliente si el abono total acumulado (previos + nuevo) califica en el umbral del 50% de la tarifa total de la reserva pendiente. Al cumplirse, se promueve automáticamente la reserva al estado `'Confirmada'` en Supabase, registrando el autor y timestamp de confirmación, y disparando de forma desatendida la API de correos de confirmación definitiva `/api/send-payment-confirmation` al huésped.
-  - **Sugerencia Dinámica e Interactiva del 50%:** Diseño e inyección de un banner premium Stitch UI (`bg-orange-50`) en el modal de pagos múltiples (`paymentsModalOpen`) que detalla de forma clara el 50% inicial requerido y proporciona botones dinámicos reactivos de un solo clic para pre-llenar exactamente el 50% del total (o el monto faltante en caso de poseer abonos parciales previos).
-  - **Botón Manual de Confirmación en Fila:** Adición del botón visual `✓ Confirmar` en la celda de acciones de las reservas pendientes en el listado, facilitando el control y manejo directo ante excepciones manuales del negocio.
-- **Sincronización Total de Cobros y Botones Transformables (v1.2.3):** Unificación de 360 grados en el motor de caja del PMS.
-  - **Auditoría Cruzada de Pagos Rápidos:** Modificación de `confirmPaymentAndBooking` para registrar nativamente los abonos de confirmación rápida en la tabla relacional de auditoría `booking_payments`. Esto garantiza que los abonos iniciales se listen en el historial del botón `💳 Pagos` de forma transparente.
-  - **Sugerencia de Faltantes Dinámicos en Fila:** Rediseño del modal de confirmación rápida de fila para calcular pagos parciales previos, desplegar el abono acumulado y sugerir exactamente el monto faltante para cubrir el 50% mínimo, pre-llenándolo de forma reactiva al abrir.
-  - **Botón Transformable Reactivo Mutante:** Reemplazo del botón de guardar en el modal de pagos múltiples por un IIFE reactivo. Si el monto ingresado + abonos previos alcanza el 50% mínimo en una reserva pendiente, el botón cambia en caliente a color verde oficial y su texto muta a `"✓ Registrar y Confirmar Reserva"`, gatillando la confirmación de la reserva y el despacho de correos en un solo paso. De lo contrario, permanece en color azul como `"✓ Registrar Abono"`.
-- **Hotfix de Reactividad en Tiempo Real de Check-In (v1.2.4):** Corrección de bug de estado asíncrono diferido de React en el cobro de saldos pendientes en el modal de Check-In mediante consultas Supabase en caliente.
-- **Hotfix Definitivo de Reactividad en Check-In (v1.2.5):** Corrección definitiva de reactividad en caliente del botón del check-in.
-  - **Inyección Local Inmediata de Pagos:** Modificación en `handleAddPmsPayment` para inyectar al instante el nuevo pago registrado en el array de pagos local de `selectedBookingForCheckIn` (si está abierto), además del de pagos múltiples. Esto garantiza que el modal de Check-In actualice reactivamente su saldo pendiente a `$0` y habilite de inmediato en caliente el botón `"🚗 Completar Check-In & Entregar Cabaña"` sin requerir cierres del modal ni consultas de red adicionales en el callback del `onClick`.
-  - **Simplificación del onClick:** Eliminación de la consulta asíncrona Supabase redundante y propensa a fallas en el callback del botón azul, delegando el flujo limpio de reactividad a la actualización centralizada de `handleAddPmsPayment`.
-- **Registro de Bloqueo en Auditoría (Versión 1.2.6):** Identificación, traducción e ilustración de eventos de baneo y reactivación de colaboradores en la Bitácora de Auditoría.
-  - **Detección Dinámica de banned_until:** Modificación en `getNaturalLanguageExplanation` dentro de `src/app/admin/auditoria/page.tsx` para detectar si el campo `banned_until` en la tabla pública `profiles` sufre alteraciones.
-  - **Normalización Defensiva Coalescente:** Saneamiento de comparación de baneo utilizando `|| null` para evitar falsos positivos de reactivación/desbloqueo al actualizar perfiles que no contaban con la clave en su registro anterior.
-  - **Íconos y Explicación Contextualizada:** Si se bloquea un colaborador, se traduce a lenguaje natural destacando al administrador operador, el usuario baneado, y el motivo del bloqueo (`block_reason`) con el ícono `🔒`. Si se desbloquea, se ilustra la reactivación en el Rancho con el ícono `🔓`.
+## 4. Mapa Rápido de Módulos (`src/`)
 
-- **Carga Masiva e Importación Histórica (Versión 1.3.0):** Implementación de una suite de migración para la carga e ingesta ágil de datos históricos de arriendos (2023-2026) provenientes de planillas Excel de control diario de cabañas.
-  - **Plantilla CSV del Historial:** Creación de [`plantilla_carga_masiva.csv`](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/migration/plantilla_carga_masiva.csv) delimitada por punto y coma (`;`), lista para rellenarse con datos reales y compatible de forma nativa con Excel de Windows.
-  - **Archivo de Ejemplo Basado en Excel Real:** Creación de [`ejemplo_carga_masiva.csv`](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/migration/ejemplo_carga_masiva.csv) con datos basados en el Excel real de origen (ej. Empresa ERE, Constanza Soto, Broyan Rojas) que ilustra cómo mapear el control diario a registros relacionales históricos tabulares.
-  - **Script de Importación Inteligente:** Creación de [`importador.js`](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/migration/importador.js) que lee el CSV, normaliza formatos de fecha y RUT chileno, crea dinámicamente las cabañas y canales de venta faltantes, inserta de forma segura las reservas y registra los pagos históricos acumulados en la tabla relacional `booking_payments` usando Supabase.
-- **Hotfix de Build de Producción en Vercel (Versión 1.3.1):** Solución de seis fallos críticos de compilación de TypeScript para la nube:
-  * **Tipado en Conflicto de Reservas:** Corrección en `src/app/admin/cabanas/page.tsx:156` donde la consulta Supabase infiere que la relación `cabin` de las reservas devuelve un array de objetos `{ name: any; }[]`. Se integró una validación coalescente robusta (`Array.isArray(c.cabin) ? c.cabin[0] : (c.cabin as any)`) que maneja de manera segura y flexible tanto objetos como arrays.
-  * **Propiedad de Housekeeping Faltante:** Corrección en `src/app/admin/cabanas/page.tsx:558` donde el filtrado de aseo de housekeeping (`c.housekeeping_status === 'Necesita Aseo'`) fallaba porque la propiedad no estaba definida en la interfaz estática `Cabin`. Se inyectó `housekeeping_status?: string` en la interfaz de TypeScript, erradicando por completo el fallo de build estático.
-  * **Propiedad de Logo Faltante en LandingSettings:** Corrección en `src/app/admin/landing/page.tsx:92` donde el guardado del Hero Banner fallaba al intentar resolver la URL del logo porque `logo_url` no estaba definida en la interfaz estática `LandingSettings`. Se añadió `logo_url?: string` en la interfaz, satisfaciendo las restricciones de compilación.
-  * **Firma de Argumentos en saveEdit:** Corrección en `src/app/admin/reservas/page.tsx:2585` donde el botón de guardar invocaba `saveEdit(booking.id)` pasando un argumento de ID, pero la función se definió sin parámetros ya que lee directamente del estado global de React `editingBooking`. Se removió el parámetro de la llamada (`saveEdit()`), eliminando el fallo estático.
-  * **Inconsistencia de Tipos en discount_value:** Corrección en `src/app/admin/reservas/page.tsx:3162` donde se realizaba una comparación estricta de la variable tipo string `createForm.discount_value` con el valor numérico `0` (`=== 0`). Se removió la comparación del tipo numérico por carecer de solapamiento de tipos, conservando únicamente las validaciones de string correspondientes.
-  * **Saneamiento de database.types.ts:** Corrección de error por archivo corrupto en `src/lib/database.types.ts` que contenía texto residual de `npx` y codificación UTF-16 LE de PowerShell, impidiendo el build estático global. Se sobrescribió con una estructura de tipos TypeScript limpia y válida en UTF-8.
-- **Ampliación de Auditoría Completa en Lenguaje Natural (Versión 1.3.3):** Extensión de la bitácora histórica de auditorías para interceptar cambios en todas las tablas restantes de configuración, canales de venta, diseño y multimedia, y explicarlas de manera automatizada en lenguaje natural en español:
-  * **Triggers de Auditoría en Base de Datos:** Creación de [`schema_update_auditoria_completa.sql`](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/schema_update_auditoria_completa.sql) que asocia el disparador `process_audit_logging()` a las tablas de diseño de la Landing Page (`landing_settings`), fotos de la galería (`landing_gallery`), variables de configuración global (`settings`) e integración de canales externos (`plataformas`).
-  * **Filtros e Interpretación en Next.js:** Actualización en `src/app/admin/auditoria/page.tsx` para agregar estas nuevas tablas al filtro de búsqueda e implementar las explicaciones en lenguaje natural en español para los cambios de logotipos, textos del Hero banner, fotos de galería, variables generales y parámetros de comisiones de plataformas.
+### A. Vistas Públicas (`src/app/`)
+- `/` (`page.tsx`, `layout.tsx`): Landing principal, SEO/JSON-LD, Open Graph, Hero, Galería, Equipo y Contacto.
+- `/cabins/[id]/page.tsx`: Detalle de cabaña, pestañas y calendario de reserva (`BookingForm.tsx`, `CabinDetailTabs.tsx`).
+- `/checkout/[id]/page.tsx` y `/checkout/success/page.tsx`: Checkout de cabañas (`CheckoutForm.tsx`) y confirmación.
+- `/reserva/page.tsx` y `/reserva/[id]/page.tsx`: Consulta y seguimiento de reserva.
+- `/recinto-completo/page.tsx` y `/recinto-completo/pago/page.tsx`: Arriendo exclusivo de recinto 8h y cotizador dinámico (`VenueQuoteForm.tsx`).
+- `/reglamento/page.tsx` y `/privacidad/page.tsx`: Reglamento de convivencia y política de privacidad (Ley N° 19.628).
+- `/login/page.tsx`: Acceso al PMS, recuperación de contraseña (PKCE + implícito).
+- `src/app/robots.ts`, `src/app/sitemap.ts`, `src/app/not-found.tsx`: SEO y 404.
 
-- **Auditoría de Reenvío de Invitaciones de Correo (Versión 1.3.7):** Implementación de control relacional para auditar y registrar quién reenvía correos de invitación a colaboradores en la bitácora histórica y expresarlo en lenguaje natural:
-  * **Control Temporal en Base de Datos:** Creación de [`schema_update_reinvite_audit.sql`](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/schema_update_reinvite_audit.sql) que agrega la columna `updated_at` a la tabla `profiles` en Supabase de manera defensiva.
-  * **Sincronización en Backend:** Modificación en `/api/admin/users/route.ts` para registrar y actualizar `updated_at` con la fecha actual del servidor cada vez que se invite, reenvíe o actualice un colaborador.
-  * **Explicación en Lenguaje Natural:** Modificación en `src/app/admin/auditoria/page.tsx` para detectar cuando cambia únicamente el campo `updated_at` en `profiles`, traduciéndolo en una explicación fluida con el icono `📩` en español, y excluyendo este campo de los desgloses técnicos de diferencias para evitar ruido visual.
+### B. Panel Administrativo PMS (`src/app/admin/`)
+- `/admin/page.tsx` y `/admin/layout.tsx`: Dashboard operativo, calendario mensual, llegadas y navegación móvil.
+- `/admin/reservas/page.tsx`: Gestión unificada de reservas (cabañas y recinto completo), pagos múltiples, check-in/out, conflictos y reporte SII (`AdminEventQuotes.tsx` para eventos).
+- `/admin/cabanas/page.tsx`: CRUD de cabañas, galería, cierres temporales y housekeeping.
+- `/admin/canales/page.tsx`: Canales de venta y comisiones (`plataformas`).
+- `/admin/configuraciones/page.tsx` y `/admin/configuracion/page.tsx`: Parámetros globales (`settings`), reglas de reserva/anticipación y tramos tarifarios de recinto.
+- `/admin/landing/page.tsx`: Gestión modular por pestañas de Hero, galerías, logo, textos y equipo.
+- `/admin/usuarios/page.tsx`: RBAC (`admin`, `staff`), invitaciones y bloqueo de colaboradores.
+- `/admin/auditoria/page.tsx`: Bitácora histórica en lenguaje natural (`audit_logs`).
+- `/admin/desarrollo/page.tsx` e `/admin/infraestructura/page.tsx`: Roadmap/bugs con Drag & Drop e infraestructura.
 
-- **Flujo Completo de Restablecimiento y Renovación de Contraseñas (Versión 1.3.8):** Implementación de una solución integral de 360 grados que otorga gobernanza a la administración y autonomía al colaborador:
-  * **Acción Inteligente del Administrador:** En `/admin/usuarios`, al pulsar "Reenviar" sobre un colaborador con cuenta confirmada, el backend lo detecta y envía automáticamente un correo oficial de recuperación de clave.
-  * **Hotfix de Compilación de Producción en Vercel:** Se corrigió un error de tipado en `src/app/api/admin/users/route.ts:152` donde se invocaba `inviteUserByEmail` directamente sobre `supabaseAdminLocal.auth` en lugar del namespace administrador `supabaseAdminLocal.auth.admin.inviteUserByEmail`, resolviendo de inmediato el fallo en la nube de Vercel.
-  * **Auto-servicio en Acceso:** Inyección de una interfaz premium interactiva de 3 vistas en `/login` (`src/app/login/page.tsx`):
-    * **Inicio de Sesión Tradicional:** Incluye el nuevo botón interactivo "¿Olvidaste tu contraseña?".
-    * **Solicitud de Recuperación:** Formulario para que el colaborador solicite su enlace de restauración de forma autónoma.
-    * **Establecimiento de Nueva Clave:** Vista inteligente que se activa automáticamente al detectar el token de recuperación en la URL (`#type=recovery` o `access_token`), actualizando la contraseña de forma segura con `supabase.auth.updateUser` y redirigiendo al panel.
-  * **Enriquecimiento del Trace Trail:** Modificación en `src/app/admin/auditoria/page.tsx` para interceptar e ilustrar con íconos dedicados (`📩` y `🔑`) en lenguaje natural cuando se reenvía una invitación o se solicita un restablecimiento de clave desde la administración.
+### C. APIs Backend (`src/app/api/`)
+- **Mercado Pago:** `mercadopago/create-preference`, `mercadopago/event-preference`, `mercadopago/webhook`, `mercadopago/sync`.
+- **Correos (Resend):** `send-confirmation`, `send-payment-confirmation`, `send-cancelation`, `send-checkout-thankyou`, `send-event-quote-email`.
+- **Administración:** `admin/users/route.ts`.
 
-- **Corrección de Doble IVA en Edición de Reservas (Versión 1.4.1):** Solución al problema de doble cobro de IVA al editar reservas. Se reemplazó la inicialización inline redundante en el botón de edición (✏️) por la llamada unificada a la función `startEditing(booking)`, la cual ejecuta la fórmula inversa correcta para obtener el precio base neto (sin IVA) a partir del total almacenado en Supabase. Se actualizó además la función `startEditing` para aplicar el formateador `formatDateString` sobre el rango de fechas.
+### D. Librerías, Middleware y Plantillas (`src/lib/`, `src/components/`)
+- `src/middleware.ts`: Protección de rutas `/admin/*` y sesión SSR.
+- `src/lib/booking-rules.ts`: Reglas centralizadas de mínimo de noches y días de anticipación.
+- `src/lib/supabase.ts`, `src/lib/supabase-admin.ts`, `src/lib/server-auth.ts`, `src/lib/database.types.ts`: Clientes Supabase, RBAC y tipado.
+- `src/lib/mercadopago.ts`, `src/lib/send-event-emails.tsx`, `src/lib/image-compress.ts`: Integraciones y utilidades.
+- `src/components/emails/`: `ConfirmationTemplate.tsx`, `PaymentConfirmationTemplate.tsx`, `CancelationTemplate.tsx`, `CheckoutThankYouTemplate.tsx`, `EventQuoteTemplates.tsx`.
+- `src/components/ui/`: `BookingForm.tsx`, `CheckoutForm.tsx`, `VenueQuoteForm.tsx`, `CabinCard.tsx`, `CabinDetailTabs.tsx`, `LandingNavbar.tsx`, `Logo.tsx`, `RulesModal.tsx`, `SocialSection.tsx`, `TeamSection.tsx`, `Button.tsx`.
 
-- **Auto-relleno de Comisión de Administración en Edición de Reservas (Versión 1.4.2):** Se solucionó el problema por el cual no aparecía el valor de la comisión administrativa en el formulario de edición inline al editar registros preexistentes. Modificamos `startEditing` en `src/app/admin/reservas/page.tsx` para usar `defaultCommission` (ej. 10% configurado globalmente) como fallback en caso de que `booking.admin_comision_porcentaje` sea nulo, indefinido o `0` (dado que las reservas legacy se creaban con `0` por defecto antes de la parametrización de comisiones globales). Se reemplazó el operador `??` por el operador lógico `||` para resolver esto de raíz, previniendo que se renderice como `0%` y calcule `$0` de comisión interna en la Ficha de Liquidación.
-  - **Parche de Base de Datos y Storage en Test:** Se implementó el archivo [`migration/parche_test_pms.sql`](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/migration/parche_test_pms.sql) que corrige la discrepancia de tipos de la columna `confirmed_by` (alterándola de `UUID` a `TEXT` dado que Next.js ingresa emails y strings para auditoría rápida) y registra de forma limpia el bucket `payment-receipts` y sus políticas de acceso en el Storage de Supabase Test, erradicando los fallos de casteo al confirmar reservas y de "Bucket not found" al subir comprobantes de abonos en local.
+### E. Base de Datos y Scripts
+- `database/`: Esquemas SQL vigentes y carpeta `database/history/` con parches históricos.
+- `supabase/` y `migration/`: Configuración Supabase y utilidades de carga histórica (`importador.js`).
+- **Tablas clave:** `cabins`, `bookings`, `booking_payments`, `cabin_closures`, `event_quotes`, `event_payments`, `plataformas`, `settings`, `landing_settings`, `landing_gallery`, `profiles`, `audit_logs`, `desarrollo_ideas`.
 
-- **Suma Acumulada de Abonos y Notificación de Abonos Posteriores en el Mailing (Versión 1.4.3):** Se corrigió la discrepancia de cálculo en el correo de confirmación de pago y se optimizó su diseño para máxima compatibilidad con Gmail.
-  - **Abono Acumulado en el Frontend:** Se actualizó `handleConfirmBooking` en `src/app/admin/reservas/page.tsx` para calcular la suma exacta en el frontend (abonos previos + abono de la confirmación actual) y enviarla directamente al backend. Esto blinda al sistema contra el delay de base de datos o fallos de red en la consulta interna de la API.
-  - **Notificación por Correo de Abonos Adicionales:** Se modificó `handleAddPmsPayment` para que, en caso de registrar un abono para una reserva que ya está en estado `'Confirmada'`, de igual forma se dispare y envíe un correo electrónico de confirmación al huésped con el desglose del abono recibido y el saldo pendiente remanente en tiempo real.
-  - **Saneamiento de Maquetación de Correos (Tablas HTML):** Se refactorizó la plantilla `PaymentConfirmationTemplate.tsx` reemplazando los contenedores divs y el uso de flexbox en filas financieras por una estructura de tablas HTML robustas con alineación `align="center"`. Esto resuelve el centrado roto y el desplazamiento a la derecha en Gmail.
-  - **Asunto Dinámico y Anti-Trimmed en Gmail:** Se modificó la API de envío para incluir la referencia de la reserva en el asunto y se inyectó una firma de transacción única con marca de tiempo visible en el footer del correo, evitando la agrupación de reservas en hilos gigantes y previniendo que Gmail colapse u oculte el contenido con el botón `...` (trimmed content).
+---
 
-- **Desglose de Todos los Abonos Realizados en el Correo de Confirmación (Versión 1.4.4):** Se implementó el desglose detallado de todos los abonos o pagos individuales registrados para una reserva en el cuerpo del correo electrónico de confirmación.
-  - **Historial de Abonos Detallado:** En lugar de mostrar únicamente un valor consolidado de abono en el correo, se diseñó e integró una subtabla elegante con fondo gris suave y bordes finos que detalla el número correlativo de abono (Abono #1, Abono #2, etc.), el método de pago (Transferencia, Efectivo, etc.), la referencia de la transacción y la fecha exacta del abono formateada localmente en formato chileno.
-  - **Fórmula de Totalización e Interfaz Robusta:** Se extendió la interfaz `PaymentConfirmationEmailProps` para soportar la propiedad opcional `payments` y se adaptó la lógica de renderizado para mostrar la subtabla si existen abonos registrados en Supabase. Si no se proveen, se aplica un fallback automático al formato clásico de abono único para garantizar compatibilidad retroactiva completa.
+## 5. Gobernanza de Diseño Responsivo y Adaptabilidad (PC, Tablet, Celular)
 
-- **Envío Automático de Correo de Agradecimiento y Despedida tras el Check-Out (Versión 1.4.5):** Se implementó el envío automatizado de un correo electrónico de agradecimiento y despedida al huésped tras realizar con éxito su Check-Out en el PMS.
-  - **Plantilla de Agradecimiento Premium:** Creación de `CheckoutThankYouTemplate.tsx` utilizando tablas HTML para máxima compatibilidad con Gmail. Incluye header degradado oficial, mensaje afectuoso de despedida, tabla de resumen de estadía y un bloque destacado crema claro (`#fffbeb`) de Stitch UI que invita al huésped a compartir su experiencia o dejar una reseña en redes sociales.
-  - **API e Integración en PMS:** Se programó el endpoint `/api/send-checkout-thankyou/route.tsx` que consume credenciales y remitente oficiales de Supabase settings, y se inyectó la llamada fetch asíncrona en segundo plano dentro del método `handlePmsCheckOut` de `src/app/admin/reservas/page.tsx` para evitar latencias en la UI administrativa.
-
-- **Flujo de Recuperación e Invitación de Contraseña Robustecido (Versión 1.4.6):** Se corrigieron fallos de pérdida de sesión al restaurar contraseñas.
-  - **Soporte PKCE y Flujo Implícito Unificados:** Se actualizó `checkRecovery` en `LoginPage` (`src/app/login/page.tsx`) para soportar de forma nativa e integrada tanto el flujo moderno PKCE (intercambiando el parámetro `?code=...` de la URL mediante `exchangeCodeForSession`) como el flujo implícito clásico (`#access_token=...`). Esto evita que la sesión de autenticación se pierda tras la redirección del servidor.
-  - **Detección de Enlaces Expirados o Usados:** Se inyectó lógica para detectar errores en el hash de la URL (`#error=...`) que retorna Supabase cuando un enlace de recuperación de contraseña ha caducado, ha sido utilizado previamente, o ha sido consumido por un pre-escaneo de spam de correo electrónico. Ahora la interfaz detecta el error de forma preventiva y lo muestra en color rojo en la modal, en lugar de renderizar un formulario de cambio de contraseña sin sesión activa que luego falla con un confuso error de "Auth session missing!".
-  - **Corrección de Fuga de Service Role Token:** Se identificó que al solicitar la recuperación para usuarios confirmados, el backend llamaba a `resetPasswordForEmail` mediante la instancia de cliente `supabaseAdminLocal` (con clave `service_role`). Esto causaba que GoTrue de Supabase generara un enlace de recuperación con el token maestro `service_role` en lugar de un token de usuario. Se solucionó instanciando un cliente temporal con la clave `anon` pública del proyecto para realizar la petición en el backend.
-
-- **Módulo de Desarrollo, Mejoras, Evidencias Visuales de Bugs y Auditoría Histórica Integrada (Versión 1.4.9):** Incorporación de una nueva sección en el panel PMS para el registro, reordenamiento interactivo por prioridades consecutivas (Drag & Drop) y control de completado de ideas, mejoras y bugs.
-  - **Estructura y SQL de Inicialización:** Creación del script [`schema_update_desarrollo_ideas.sql`](file:///c:/Users/Petazo/Desktop/Pagina%20rancho%20Carmelitas/rancho-carmelitas-web/schema_update_desarrollo_ideas.sql) para estructurar la tabla `desarrollo_ideas` con políticas RLS y vincularla automáticamente al trigger de auditoría histórica.
-  - **Soporte de Evidencias Multimedia y Clipboard Paste (Ctrl+V):** Integración de un dropzone reactivo que admite la subida de imágenes, el arrastre de archivos y el pegado directo desde el portapapeles (`Ctrl+V`), alojando los archivos en el Storage (`cabin-images/bugs/`).
-  - **Reordenamiento Drag & Drop y Completados:** Implementación en Next.js (`src/app/admin/desarrollo/page.tsx`) de Drag & Drop nativo en React 19 para cambiar prioridades. Inclusión de un checkbox de completado que atenúa la tarjeta, tacha el título y estampa la hora en `completed_at`.
-  - **Bitácora de Auditoría en Lenguaje Natural:** Actualización de `src/app/admin/auditoria/page.tsx` para interceptar logs de la tabla `desarrollo_ideas` y traducirlos a español en lenguaje natural, identificando quién creó, completó, reordenó o eliminó una tarea y su título.
-  - **Panel de Estadísticas en Cabecera:** Adición de un badge azul en el encabezado del roadmap que muestra y actualiza de forma reactiva el número total de soluciones completadas.
-
-Próximos pasos: **Ingreso de Datos Reales (v1.3.0+)** — La base de datos fue reiniciada exitosamente eliminando todos los datos de prueba (reservas, pagos, cabañas, plataformas, auditoría y galería). Los **2 usuarios del equipo** se preservaron intactos. El sistema está en estado cero, listo para el ingreso de cabañas reales, canales de venta reales y reservas históricas reales del Rancho Carmelitas.
-
-## 4. Gobernanza de Diseño Responsivo y Adaptabilidad (PC, Tablet, Celular)
-
-De aquí en adelante, cualquier desarrollo, refactorización o corrección en el código del Rancho Carmelitas debe cumplir estrictamente con los siguientes estándares de responsividad para garantizar una experiencia visual óptima en cualquier tamaño de pantalla:
+Cualquier desarrollo, refactorización o corrección en el código del Rancho Carmelitas debe cumplir estrictamente con estos estándares:
 
 1. **Enfoque Adaptativo Completo:**
-   - **Móvil (Celulares < 768px):** Diseño optimizado para uso vertical táctil con una sola mano. Navegación simplificada, tamaños de fuente legibles sin hacer zoom y scrollers horizontales limitados para colecciones de imágenes largas para no saturar verticalmente.
-   - **Tablet (768px - 1024px):** Layouts distribuidos en 2 columnas, menús que optimizan el espacio disponible y elementos interactivos que respondan tanto a gestos táctiles como a clics de puntero.
-   - **PC / Laptops (>= 1024px):** Layouts estructurados en 3 o más columnas, sin elementos gigantes innecesarios, aprovechando el espacio horizontal de forma simétrica e implementando micro-animaciones premium al pasar el cursor (hover).
+   - **Móvil (< 768px):** Uso vertical táctil con una sola mano, navegación simplificada, fuentes legibles sin zoom y scrollers horizontales acotados.
+   - **Tablet (768px - 1024px):** Layouts en 2 columnas optimizando espacio e interacción táctil/puntero.
+   - **PC / Laptops (>= 1024px):** Layouts en 3+ columnas simétricas, sin elementos sobredimensionados y con micro-animaciones hover.
 
 2. **Evitar el Desborde Horizontal Global:**
-   - Queda estrictamente prohibido introducir contenedores rígidos con anchos estáticos en píxeles que excedan el ancho del viewport de pantallas móviles (ej: `w-[800px]`).
-   - Cuando se usen contenedores flexibles (`flex` con dirección horizontal `flex-row`) y dentro de ellos existan scrollers de imágenes, tablas anchas o componentes dinámicos con comportamiento no-shrinkable (`flex-shrink-0`), se debe aplicar de forma mandatoria la clase `min-w-0` al elemento flex principal para forzar al navegador a limitar su tamaño al contenedor padre, evitando el desborde horizontal de la página completa.
+   - Prohibido usar anchos rígidos en píxeles que excedan el viewport móvil (ej: `w-[800px]`).
+   - En contenedores `flex-row` que contengan scrollers, tablas anchas o elementos `flex-shrink-0`, aplicar obligatoriamente `min-w-0` al contenedor flex principal.
 
 3. **Uso de Clases Responsivas Nativas de Tailwind CSS:**
-   - Se debe favorecer el uso de prefijos responsivos en grids (`grid-cols-1 md:grid-cols-2 lg:grid-cols-3`), flexbox (`flex-col lg:flex-row`), paddings, margins y tamaños de fuente.
-   - La relación de aspecto en fotos fluidas se controlará idealmente mediante clases de aspect-ratio de Tailwind (`aspect-[4/3]`, `aspect-video`, etc.) en lugar de alturas fijas rígidas.
-
-
-
+   - Usar prefijos responsivos en grids (`grid-cols-1 md:grid-cols-2 lg:grid-cols-3`), flexbox (`flex-col lg:flex-row`), espaciados y tipografía.
+   - Controlar la relación de aspecto de imágenes fluidas con `aspect-*` (`aspect-[4/3]`, `aspect-video`, etc.) en lugar de alturas fijas rígidas.
